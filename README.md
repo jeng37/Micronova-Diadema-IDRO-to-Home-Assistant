@@ -98,6 +98,14 @@ esp8266:
   board: d1_mini
 
 # Enable logging
+
+<!-- label-dev:badges:start -->
+<p>
+  <img alt="views" src="https://komarev.com/ghpvc/?username=jeng37-micronova-diadema-idro-to-home-a&label=views&color=0e75b6&style=flat">
+  <a href="https://buymeacoffee.com/jeng37"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?style=flat&logo=buymeacoffee&logoColor=black"></a>
+</p>
+<!-- label-dev:badges:end -->
+
 logger:
 
 # Enable Home Assistant API
