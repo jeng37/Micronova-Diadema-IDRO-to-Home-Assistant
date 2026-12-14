@@ -10,6 +10,8 @@
 
 <a href="https://buymeacoffee.com/jeng37"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black"></a>
 
+**Extraflame · La Nordica-Extraflame · Micronova · Diadema IDRO · hydro pellet stove / boiler · ESP32 · ESPHome · Home Assistant · Tasmota · Sonoff THR316D** – local control without cloud, also adaptable to other Extraflame / Micronova water-carrying stoves.
+
 ☕ Gefällt dir das Projekt? Ein Kaffee hilft beim Weiterentwickeln. · Like this project? A coffee helps keep it going.
 <!-- micronova-header:end -->
 
@@ -255,6 +257,21 @@ Local, cloud-free control and diagnostics for the **Extraflame / La Nordica Diad
 ### Diagnostics
 - **SYSTEM STATUS LOG** → pop-up with copy button: uptime, reset reason, CPU load (now / 1 min / 15 min / peak, FreeRTOS run-time stats), RAM usage %, flash/partition, ESP-IDF version, Wi-Fi (SSID, BSSID, channel, RSSI), IP/mask/gateway/DNS/MAC, stove & module status
 - Register scanner (read-only), UART live diagnostics, heartbeat log, ClearLOG button
+
+## Works with other Extraflame / Micronova hydro stoves
+
+This project was built and tested on an **Extraflame (La Nordica-Extraflame) Diadema IDRO**, but it uses the standard **Micronova serial protocol**. It also works with **other Extraflame water-carrying (hydro / IDRO) pellet stoves and boilers with a Micronova board** – and in general with other Micronova-based stoves – **as long as the register addresses are adapted**.
+
+The addresses differ from model to model. Example: on the Diadema IDRO the H2O setpoint is EEPROM `0x0C` and the power level `0x85`, while the register table of Extraflame's Black Label Wi-Fi module lists `0x31` and `0x45` for its IDRO stove type ([OpenXtraflame](https://github.com/Isno-Open/OpenXtraflame/blob/main/docs/REGISTRES.md)).
+
+How to adapt it to your stove:
+1. Flash the ESP32 and open **🔧 TECHNIKERMENÜ** → run a full scan (read-only).
+2. Compare values with your display (water temperature, setpoint, power level, status).
+3. Use the **mapping assistant**: change one parameter on the stove display, rescan, assign the changed EEPROM address.
+4. Adjust `memory_location` / `memory_address` of the sensors and numbers in `micronova-esp32.yaml`.
+5. Create the **ORIGINAL backup** before writing anything.
+
+Pull requests with register maps of other models are welcome.
 
 ## Confirmed register map (Diadema IDRO)
 
