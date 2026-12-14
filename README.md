@@ -204,6 +204,10 @@ Local, cloud-free control and diagnostics for the **Extraflame / La Nordica Diad
 
 ![ESPHome web UI](docs/web-ui.png)
 
+### Home Assistant – ESPHome web UI with live debug log
+
+![ESPHome web UI with live debug log](docs/web-ui-log.png)
+
 > **New in v14** – everything lives in [`esphome-v14/`](esphome-v14/). The original first version (Wemos D1 mini, `micronova/`, `micronova.yaml`) described above is unchanged.
 
 ## Features
