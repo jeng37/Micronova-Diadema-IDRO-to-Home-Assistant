@@ -1,0 +1,50 @@
+# ============================================================
+# Sonoff THR316D (Tasmota 16.x, ESP32) - buffer charging pump
+# Paste the commands one by one into: Tasmota web UI > Tools > Console
+# Tested build: tasmota32-SONOFF_THR316D (Tasmota 16.0.0)
+# ============================================================
+
+# 1) Device template (stock THR316D template, ESP32)
+Template {"NAME":"Sonoff THR316D","ARCH":"ESP32","GPIO":[32,0,0,0,225,9280,0,0,0,321,0,576,320,9184,9216,0,0,224,0,9248,0,1,0,3840,0,0,0,0,0,0,0,0,0,0,0,0],"FLAG":0,"BASE":1}
+Module 0
+
+# 2) MQTT topic (Home Assistant automations use this name)
+Topic Puffer-Thermostat
+
+# 3) Behaviour
+#    TelePeriod 10   -> sensor telemetry (and the rule) every 10 s
+#    PowerOnState 0  -> pump relay OFF after a power failure until the rule decides
+TelePeriod 10
+PowerOnState 0
+
+# 4) Switching thresholds (Home Assistant overwrites them live from its sliders)
+#    Mem1 = switch-ON temperature, Mem2 = switch-OFF temperature (Mem2 < Mem1!)
+Mem1 68
+Mem2 60
+
+# 5) Pump logic (Rule2)
+#    DS18B20-1 -> stored in Var2
+#    on every DS18B20-2 reading:
+#      ON  if one buffer  >= Mem1
+#      OFF if both buffers <= Mem2
+#      otherwise keep the current state (hysteresis)
+Rule2 ON Tele-DS18B20-1#Temperature DO Var2 %value% ENDON ON Tele-DS18B20-2#Temperature DO IF ((%value%>=MEM1) OR (VAR2>=MEM1)) Power1 1 ELSEIF ((%value%<=MEM2) AND (VAR2<=MEM2)) Power1 0 ENDIF ENDON
+
+# 6) Enable the rule.
+#    With the Home Assistant package, HA switches Rule2 itself:
+#    "Pufferpumpe Automatik" ON -> Rule2 1, OFF -> Rule2 0 (manual mode).
+Rule2 1
+
+# ------------------------------------------------------------
+# Checks
+#   Status 8   -> both probes must appear: DS18B20-1 and DS18B20-2
+#   Mem        -> Mem1 / Mem2
+#   Rule2      -> State ON, rule text as above
+#
+# IMPORTANT
+# - Tasmota names the probes DS18B20-1/-2 by their sensor ID, not by the
+#   cable or buffer. Warm one probe by hand and watch Status 8 to find out
+#   which buffer is which.
+# - Do not set DS18Alias names: Rule2 listens to DS18B20-1 / DS18B20-2.
+# - Rule1 and Rule3 are not used (leave them OFF).
+# ------------------------------------------------------------

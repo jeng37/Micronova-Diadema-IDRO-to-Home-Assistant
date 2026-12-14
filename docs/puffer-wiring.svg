@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="720" viewBox="0 0 1160 720" font-family="DejaVu Sans, Arial, sans-serif">
+  <rect width="1160" height="720" rx="14" fill="#0d1117"/>
+  <text x="40" y="46" font-size="22" font-weight="bold" fill="#e6edf3">Wiring · Buffer charging pump with Sonoff THR316D (Tasmota)</text>
+  <text x="40" y="72" font-size="13" fill="#8b949e">230 V: relay switches L Out → pump · 2 × DS18B20 on the RJ9 sensor jack (1-Wire, parallel) · one probe per buffer in a 20 cm stainless steel immersion sleeve</text>
+
+  <!-- mains -->
+  <rect x="40" y="120" width="150" height="190" rx="10" fill="#161b22" stroke="#30363d" stroke-width="2"/>
+  <text x="115" y="150" font-size="16" font-weight="bold" fill="#e6edf3" text-anchor="middle">230 V MAINS</text>
+  <text x="115" y="168" font-size="12" fill="#8b949e" text-anchor="middle">via MCB / fuse</text>
+  <circle cx="190" cy="200" r="5" fill="#a0522d"/><text x="178" y="205" font-size="14" fill="#e6edf3" text-anchor="end">L</text>
+  <circle cx="190" cy="240" r="5" fill="#58a6ff"/><text x="178" y="245" font-size="14" fill="#e6edf3" text-anchor="end">N</text>
+  <circle cx="190" cy="280" r="5" fill="#3fb950"/><text x="178" y="285" font-size="14" fill="#e6edf3" text-anchor="end">PE</text>
+
+  <!-- THR316D -->
+  <rect x="380" y="110" width="250" height="230" rx="12" fill="#161b22" stroke="#30363d" stroke-width="2"/>
+  <text x="505" y="142" font-size="17" font-weight="bold" fill="#e6edf3" text-anchor="middle">SONOFF THR316D</text>
+  <text x="505" y="160" font-size="12" fill="#8b949e" text-anchor="middle">Tasmota 16.x · Topic "Puffer-Thermostat"</text>
+  <rect x="440" y="252" width="130" height="36" rx="6" fill="#0d1117" stroke="#30363d"/>
+  <text x="505" y="276" font-size="14" fill="#3fb950" text-anchor="middle" font-family="DejaVu Sans Mono, monospace">66.4 °C  ON</text>
+  <circle cx="380" cy="200" r="5" fill="#a0522d"/><text x="392" y="205" font-size="13" fill="#e6edf3">L In</text>
+  <circle cx="380" cy="240" r="5" fill="#58a6ff"/><text x="392" y="245" font-size="13" fill="#e6edf3">N</text>
+  <circle cx="630" cy="200" r="5" fill="#a0522d"/><text x="618" y="205" font-size="13" fill="#e6edf3" text-anchor="end">L Out</text>
+  <circle cx="630" cy="240" r="5" fill="#58a6ff"/><text x="618" y="245" font-size="13" fill="#e6edf3" text-anchor="end">N</text>
+  <text x="505" y="318" font-size="12" fill="#8b949e" text-anchor="middle">Relay = POWER1 (pump) · terminals: L In, L Out, N, N</text>
+  <circle cx="505" cy="340" r="6" fill="#d29922"/><text x="515" y="360" font-size="13" fill="#d29922">RJ9 sensor jack</text>
+
+  <!-- mains wires -->
+  <polyline points="190,200 380,200" fill="none" stroke="#a0522d" stroke-width="3"/>
+  <polyline points="190,240 380,240" fill="none" stroke="#58a6ff" stroke-width="3"/>
+  <!-- PE via terminal block -->
+  <polyline points="190,280 290,280 290,380 760,380 760,280 850,280" fill="none" stroke="#3fb950" stroke-width="3" stroke-dasharray="10 5"/>
+  <rect x="270" y="368" width="40" height="24" rx="4" fill="#0d1117" stroke="#3fb950"/>
+  <text x="290" y="410" font-size="11" fill="#8b949e" text-anchor="middle">PE terminal</text>
+  <text x="560" y="396" font-size="12" fill="#3fb950" text-anchor="middle">PE straight to the pump (THR316D has no PE terminal)</text>
+
+  <!-- pump -->
+  <rect x="850" y="120" width="190" height="190" rx="10" fill="#161b22" stroke="#30363d" stroke-width="2"/>
+  <text x="945" y="150" font-size="16" font-weight="bold" fill="#e6edf3" text-anchor="middle">BUFFER</text>
+  <text x="945" y="170" font-size="16" font-weight="bold" fill="#e6edf3" text-anchor="middle">CHARGING PUMP</text>
+  <circle cx="945" cy="228" r="26" fill="none" stroke="#f0883e" stroke-width="3"/>
+  <path d="M932,240 L945,212 L958,240 Z" fill="#f0883e"/>
+  <circle cx="850" cy="200" r="5" fill="#a0522d"/><text x="862" y="205" font-size="13" fill="#e6edf3">L</text>
+  <circle cx="850" cy="240" r="5" fill="#58a6ff"/><text x="862" y="245" font-size="13" fill="#e6edf3">N</text>
+  <circle cx="850" cy="280" r="5" fill="#3fb950"/><text x="862" y="285" font-size="13" fill="#e6edf3">PE</text>
+  <polyline points="630,200 850,200" fill="none" stroke="#a0522d" stroke-width="3"/>
+  <polyline points="630,240 850,240" fill="none" stroke="#58a6ff" stroke-width="3"/>
+
+  <!-- RJ9 -> junction -> 2 probes -->
+  <rect x="320" y="440" width="250" height="150" rx="10" fill="#161b22" stroke="#30363d" stroke-width="2"/>
+  <text x="445" y="465" font-size="14" font-weight="bold" fill="#e6edf3" text-anchor="middle">RJ9 (4P4C) plug pinout</text>
+  <g font-size="13" fill="#e6edf3" font-family="DejaVu Sans Mono, monospace">
+    <text x="335" y="492">1  3V3 (GPIO27)  → red   VDD</text>
+    <text x="335" y="516">2  DATA (GPIO25) → yellow DQ</text>
+    <text x="335" y="540">3  not connected</text>
+    <text x="335" y="564">4  GND           → black GND</text>
+  </g>
+  <text x="445" y="584" font-size="11" fill="#8b949e" text-anchor="middle">pull-up already built in</text>
+  <line x1="505" y1="346" x2="505" y2="440" stroke="#d29922" stroke-width="3"/>
+
+  <!-- junction -->
+  <rect x="640" y="480" width="110" height="70" rx="8" fill="#0d1117" stroke="#d29922" stroke-width="2"/>
+  <text x="695" y="510" font-size="13" fill="#d29922" text-anchor="middle">junction</text>
+  <text x="695" y="528" font-size="11" fill="#8b949e" text-anchor="middle">3 wires parallel</text>
+  <line x1="570" y1="515" x2="640" y2="515" stroke="#d29922" stroke-width="3"/>
+
+  <!-- buffers -->
+  <g>
+    <rect x="830" y="440" width="120" height="230" rx="40" fill="#161b22" stroke="#30363d" stroke-width="2"/>
+    <text x="890" y="470" font-size="14" font-weight="bold" fill="#e6edf3" text-anchor="middle">BUFFER 1</text>
+    <text x="890" y="488" font-size="12" fill="#8b949e" text-anchor="middle">850 l</text>
+    <rect x="890" y="540" width="56" height="12" rx="5" fill="#8b949e"/>
+    <text x="890" y="574" font-size="11" fill="#8b949e" text-anchor="middle">20 cm stainless</text>
+    <text x="890" y="588" font-size="11" fill="#8b949e" text-anchor="middle">immersion sleeve</text>
+    <text x="890" y="640" font-size="12" fill="#58a6ff" text-anchor="middle">DS18B20-2</text>
+  </g>
+  <g>
+    <rect x="990" y="440" width="120" height="230" rx="40" fill="#161b22" stroke="#30363d" stroke-width="2"/>
+    <text x="1050" y="470" font-size="14" font-weight="bold" fill="#e6edf3" text-anchor="middle">BUFFER 2</text>
+    <text x="1050" y="488" font-size="12" fill="#8b949e" text-anchor="middle">850 l</text>
+    <rect x="1050" y="540" width="56" height="12" rx="5" fill="#8b949e"/>
+    <text x="1050" y="574" font-size="11" fill="#8b949e" text-anchor="middle">20 cm stainless</text>
+    <text x="1050" y="588" font-size="11" fill="#8b949e" text-anchor="middle">immersion sleeve</text>
+    <text x="1050" y="640" font-size="12" fill="#58a6ff" text-anchor="middle">DS18B20-1</text>
+  </g>
+  <polyline points="750,500 790,500 790,546 890,546" fill="none" stroke="#d29922" stroke-width="3"/>
+  <polyline points="750,530 975,530 975,620 1030,620 1030,552 1050,552" fill="none" stroke="#d29922" stroke-width="3"/>
+  <text x="40" y="640" font-size="12" fill="#f85149">⚠ 230 V work only by a qualified electrician. Disconnect power first.</text>
+  <text x="40" y="660" font-size="12" fill="#8b949e">Names DS18B20-1/-2 follow the sensor ID – check with Status 8.</text>
+  <text x="40" y="680" font-size="12" fill="#8b949e">Probe fully into the sleeve (heat paste recommended).</text>
+</svg>

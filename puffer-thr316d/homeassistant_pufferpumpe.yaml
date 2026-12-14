@@ -1,0 +1,157 @@
+# ============================================================
+# HOME ASSISTANT PACKAGE: Buffer charging pump (Sonoff THR316D / Tasmota)
+#
+# Include in configuration.yaml:
+#   homeassistant:
+#     packages:
+#       pufferpumpe: !include packages/homeassistant_pufferpumpe.yaml
+#
+# Requires: MQTT integration + Tasmota device with Topic "Puffer-Thermostat"
+# (see tasmota_console_setup.txt). The Tasmota integration creates the
+# temperature sensors, e.g. sensor.puffer_thermostat_ds18b20_1_temperature.
+# ============================================================
+
+input_number:
+  pufferpumpe_einschalt_temperatur:
+    name: Pufferpumpe Einschalt-Temperatur
+    icon: mdi:thermometer-chevron-up
+    min: 40
+    max: 85
+    step: 1
+    unit_of_measurement: "°C"
+    mode: slider
+  pufferpumpe_ausschalt_temperatur:
+    name: Pufferpumpe Ausschalt-Temperatur
+    icon: mdi:thermometer-chevron-down
+    min: 40
+    max: 85
+    step: 1
+    unit_of_measurement: "°C"
+    mode: slider
+
+input_boolean:
+  pufferpumpe_automatik:
+    name: Pufferpumpe Automatik
+    icon: mdi:autorenew
+
+automation:
+  # Slider values -> Tasmota Mem1 (ON) / Mem2 (OFF), only if OFF < ON
+  - id: pufferpumpe_schaltpunkte_live
+    alias: Pufferpumpe - Schaltpunkte LIVE an Tasmota
+    description: Sendet EIN nach Mem1 und AUS nach Mem2
+    triggers:
+      - trigger: state
+        entity_id:
+          - input_number.pufferpumpe_einschalt_temperatur
+          - input_number.pufferpumpe_ausschalt_temperatur
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ states('input_number.pufferpumpe_ausschalt_temperatur') | float
+             < states('input_number.pufferpumpe_einschalt_temperatur') | float }}
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: cmnd/Puffer-Thermostat/Mem1
+          payload: "{{ states('input_number.pufferpumpe_einschalt_temperatur') | int }}"
+      - action: mqtt.publish
+        data:
+          topic: cmnd/Puffer-Thermostat/Mem2
+          payload: "{{ states('input_number.pufferpumpe_ausschalt_temperatur') | int }}"
+    mode: restart
+
+  # Automatic = Tasmota Rule2 ON, Manual = Rule2 OFF (pump switched by hand)
+  - id: pufferpumpe_automatik_manuell
+    alias: Pufferpumpe - Automatik / Manuell
+    description: Schaltet Tasmota Rule2 je nach Automatikmodus EIN oder AUS
+    triggers:
+      - trigger: state
+        entity_id:
+          - input_boolean.pufferpumpe_automatik
+      - trigger: homeassistant
+        event: start
+    actions:
+      - choose:
+          - conditions:
+              - condition: state
+                entity_id: input_boolean.pufferpumpe_automatik
+                state: "on"
+            sequence:
+              - action: mqtt.publish
+                data:
+                  topic: cmnd/Puffer-Thermostat/Rule2
+                  payload: "1"
+          - conditions:
+              - condition: state
+                entity_id: input_boolean.pufferpumpe_automatik
+                state: "off"
+            sequence:
+              - action: mqtt.publish
+                data:
+                  topic: cmnd/Puffer-Thermostat/Rule2
+                  payload: "0"
+    mode: restart
+
+  # Every 5 min: ask Tasmota for Mem1/Mem2 ...
+  - id: pufferpumpe_mem_kontrolle_abfrage
+    alias: Pufferpumpe - Tasmota Grenzwerte abfragen
+    triggers:
+      - trigger: time_pattern
+        minutes: "/5"
+      - trigger: homeassistant
+        event: start
+    actions:
+      - delay: "00:00:15"
+      - action: mqtt.publish
+        data:
+          topic: cmnd/Puffer-Thermostat/Mem
+          payload: ""
+          qos: 1
+          retain: false
+    mode: single
+
+  # ... and raise a notification if Tasmota differs from Home Assistant
+  - id: pufferpumpe_mem_kontrolle_antwort
+    alias: Pufferpumpe - Tasmota Grenzwerte vergleichen
+    triggers:
+      - trigger: mqtt
+        topic: stat/Puffer-Thermostat/RESULT
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ trigger.payload_json is defined
+             and trigger.payload_json is mapping
+             and 'Mem1' in trigger.payload_json
+             and 'Mem2' in trigger.payload_json }}
+    actions:
+      - variables:
+          soll_ein: "{{ states('input_number.pufferpumpe_einschalt_temperatur') | float(-999) }}"
+          soll_aus: "{{ states('input_number.pufferpumpe_ausschalt_temperatur') | float(-999) }}"
+          ist_ein: "{{ trigger.payload_json.Mem1 | float(-999) }}"
+          ist_aus: "{{ trigger.payload_json.Mem2 | float(-999) }}"
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {{ soll_ein | float(-999) < 0
+                     or soll_aus | float(-999) < 0
+                     or ist_ein | float(-999) < 0
+                     or ist_aus | float(-999) < 0
+                     or ((soll_ein | float) - (ist_ein | float)) | abs > 0.1
+                     or ((soll_aus | float) - (ist_aus | float)) | abs > 0.1 }}
+            sequence:
+              - action: persistent_notification.create
+                data:
+                  notification_id: pufferpumpe_grenzwerte_fehler
+                  title: "Pufferpumpe - Grenzwerte stimmen nicht!"
+                  message: >-
+                    Home Assistant: EIN {{ soll_ein }} °C, AUS {{ soll_aus }} °C.
+                    Tasmota: EIN {{ ist_ein }} °C, AUS {{ ist_aus }} °C.
+        default:
+          - action: persistent_notification.dismiss
+            data:
+              notification_id: pufferpumpe_grenzwerte_fehler
+    mode: queued
+    max: 3

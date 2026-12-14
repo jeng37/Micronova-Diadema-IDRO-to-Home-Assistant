@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="420" viewBox="0 0 1160 420" font-family="DejaVu Sans, Arial, sans-serif">
+  <rect width="1160" height="420" rx="14" fill="#0d1117"/>
+  <text x="40" y="46" font-size="22" font-weight="bold" fill="#e6edf3">Pump logic · Tasmota Rule2 (2-buffer hysteresis)</text>
+  <text x="40" y="72" font-size="13" fill="#8b949e">Evaluated on every sensor telemetry (TelePeriod 10 s) · thresholds in Mem1 / Mem2, set live from Home Assistant</text>
+  <!-- scale -->
+  <line x1="120" y1="110" x2="120" y2="380" stroke="#30363d" stroke-width="2"/>
+  <g font-size="13" fill="#8b949e" text-anchor="end">
+    <text x="110" y="125">80 °C</text><text x="110" y="200">70 °C</text><text x="110" y="275">60 °C</text><text x="110" y="350">50 °C</text>
+  </g>
+  <!-- zones: y = 120 + (80-T)*7.5 -->
+  <rect x="122" y="120" width="560" height="90" fill="#f0883e" opacity=".22"/>
+  <rect x="122" y="210" width="560" height="60" fill="#8b949e" opacity=".12"/>
+  <rect x="122" y="270" width="560" height="110" fill="#8957e5" opacity=".22"/>
+  <line x1="122" y1="210" x2="682" y2="210" stroke="#f0883e" stroke-width="3"/>
+  <line x1="122" y1="270" x2="682" y2="270" stroke="#a371f7" stroke-width="3"/>
+  <text x="690" y="215" font-size="15" font-weight="bold" fill="#f0883e">Mem1 = 68 °C  (ON)</text>
+  <text x="690" y="275" font-size="15" font-weight="bold" fill="#a371f7">Mem2 = 60 °C  (OFF)</text>
+  <text x="400" y="170" font-size="15" fill="#e6edf3" text-anchor="middle">Buffer 1 ≥ 68 °C  OR  Buffer 2 ≥ 68 °C  →  pump ON</text>
+  <text x="400" y="245" font-size="15" fill="#e6edf3" text-anchor="middle">between: pump keeps its state</text>
+  <text x="400" y="330" font-size="15" fill="#e6edf3" text-anchor="middle">Buffer 1 ≤ 60 °C  AND  Buffer 2 ≤ 60 °C  →  pump OFF</text>
+  <!-- HA box -->
+  <rect x="840" y="300" width="300" height="90" rx="10" fill="#161b22" stroke="#30363d" stroke-width="2"/>
+  <text x="990" y="325" font-size="14" font-weight="bold" fill="#e6edf3" text-anchor="middle">Home Assistant</text>
+  <text x="990" y="345" font-size="12" fill="#8b949e" text-anchor="middle">Automatic ON → Rule2 1</text>
+  <text x="990" y="362" font-size="12" fill="#8b949e" text-anchor="middle">Manual → Rule2 0 (switch pump by hand)</text>
+  <text x="990" y="379" font-size="12" fill="#8b949e" text-anchor="middle">sliders → Mem1 / Mem2, checked every 5 min</text>
+</svg>

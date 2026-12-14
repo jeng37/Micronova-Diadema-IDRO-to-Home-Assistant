@@ -314,3 +314,80 @@ Writing EEPROM parameters changes how the boiler burns and heats water. Change v
 - Extraflame technical manual 00227596 – technician menu structure
 
 <!-- micronova-v14:end -->
+
+<!-- micronova-puffer:start -->
+
+---
+
+# 🛢️ Buffer tank control → Sonoff THR316D + Tasmota + Home Assistant
+
+**2 × 850 l buffer tanks · buffer charging pump · 2-buffer hysteresis · thresholds live from Home Assistant**
+
+The buffer charging pump is switched by a **Sonoff THR316D** running **Tasmota**. One DS18B20 probe per buffer measures the temperature; a Tasmota rule switches the pump with a hysteresis over **both** buffers. Home Assistant sets the thresholds, switches between automatic and manual mode and checks every 5 minutes that Tasmota really uses the configured values.
+
+### Upgrade: 20 cm stainless steel immersion sleeves
+Both buffers were upgraded to **20 cm long stainless steel immersion sleeves** (one per buffer). The probe sits deeper in the water than in a short sleeve, so the buffer temperature is measured more reliably. After refilling, both buffers read 65.9 °C and 65.6 °C – the two probes agree closely. Push each probe fully into its sleeve; heat-conductive paste improves the reading.
+
+![Wiring THR316D, pump and DS18B20 probes](docs/puffer-wiring.png)
+
+### Parts
+| Part | Notes |
+|---|---|
+| Sonoff THR316D (TH Elite 16 A) | flashed with Tasmota 16.x (`tasmota32` build for THR316D) |
+| 2 × DS18B20 waterproof probe | on the RJ9 jack, wired in parallel (1-Wire bus) |
+| RJ9 (4P4C) plug or Sonoff RL560 cable + junction box | to connect two probes to the one sensor jack |
+| 2 × stainless steel immersion sleeve, 20 cm | one per buffer |
+| Buffer charging pump, 230 V | switched by the THR316D relay (L Out) |
+
+### Wiring
+- **230 V** (qualified electrician only!): mains **L → L In**, **L Out → pump L**, **N → N → pump N**. The THR316D has **no PE terminal** – run PE directly to the pump via a terminal.
+- **Probes** on the RJ9 jack (pin numbers of the 4P4C plug):
+
+| RJ9 pin | THR316D | DS18B20 wire |
+|---|---|---|
+| 1 | 3.3 V (GPIO27) | red (VDD) |
+| 2 | data (GPIO25) | yellow / white (DQ) |
+| 3 | not connected | – |
+| 4 | GND | black (GND) |
+
+The pull-up resistor is already on the THR316D board. Both probes are connected in parallel (red–red, yellow–yellow, black–black).
+
+### Tasmota setup
+All console commands with comments: [`puffer-thr316d/tasmota_console_setup.txt`](puffer-thr316d/tasmota_console_setup.txt)
+
+```
+Topic Puffer-Thermostat
+TelePeriod 10
+PowerOnState 0
+Mem1 68
+Mem2 60
+Rule2 ON Tele-DS18B20-1#Temperature DO Var2 %value% ENDON ON Tele-DS18B20-2#Temperature DO IF ((%value%>=MEM1) OR (VAR2>=MEM1)) Power1 1 ELSEIF ((%value%<=MEM2) AND (VAR2<=MEM2)) Power1 0 ENDIF ENDON
+Rule2 1
+```
+
+![Pump logic](docs/puffer-logic.png)
+
+| Condition | Pump |
+|---|---|
+| Buffer 1 **or** buffer 2 ≥ Mem1 (switch-on temperature) | **ON** |
+| Buffer 1 **and** buffer 2 ≤ Mem2 (switch-off temperature) | **OFF** |
+| in between | keeps its state |
+
+> **Probe names:** Tasmota numbers the probes `DS18B20-1` / `DS18B20-2` by their sensor ID, not by cable or tank. In this installation buffer 1 is `DS18B20-2` and buffer 2 is `DS18B20-1`. Check yours with `Status 8` (warm one probe by hand). Do not set `DS18Alias` names – the rule uses the default names.
+>
+> `Rule1` and `Rule3` are not used and stay **OFF**. `PowerOnState 0` keeps the pump off after a power failure until the next reading (max. 10 s).
+
+### Home Assistant
+Package with helpers and automations: [`puffer-thr316d/homeassistant_pufferpumpe.yaml`](puffer-thr316d/homeassistant_pufferpumpe.yaml)
+
+| Function | How |
+|---|---|
+| Switch-on / switch-off temperature | sliders `input_number.pufferpumpe_einschalt_temperatur` / `_ausschalt_temperatur` → MQTT `cmnd/Puffer-Thermostat/Mem1` / `Mem2` (only if OFF < ON) |
+| Automatic / manual | `input_boolean.pufferpumpe_automatik` → `Rule2 1` / `Rule2 0`; in manual mode the pump is switched by hand |
+| Threshold check | every 5 min `cmnd/Puffer-Thermostat/Mem`; persistent notification if Tasmota and HA differ |
+| Temperatures | Tasmota integration: `sensor.puffer_thermostat_ds18b20_1_temperature`, `_2_temperature` |
+
+![Home Assistant – buffer dashboard](docs/ha-puffer.png)
+
+> The THR316D only charges the buffers. It does **not** replace the boiler's own safety devices (overheat protection, safety valve, pump overrun of the boiler).
+<!-- micronova-puffer:end -->
