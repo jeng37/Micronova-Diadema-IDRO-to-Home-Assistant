@@ -198,7 +198,9 @@ switch:
 
 ---
 
-# v14: ESP32 + ESPHome – technician menu, backups & diagnostics
+# 🚀 Big Update v14 → ESP32 + ESPHome
+
+**Technician menu · EEPROM backups · Diagnostics**
 
 Local, cloud-free control and diagnostics for the **Extraflame / La Nordica Diadema IDRO** pellet boiler (Micronova board) with an **ESP32** and **ESPHome**, including a full **technician menu in the web UI** (read + write), EEPROM backups in Home Assistant and a system info dialog.
 
