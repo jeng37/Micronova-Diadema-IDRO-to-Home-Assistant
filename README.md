@@ -1,3 +1,18 @@
+<!-- micronova-header:start -->
+# 🔥 Micronova Diadema IDRO → Home Assistant
+
+<p>
+  <img alt="views" src="https://komarev.com/ghpvc/?username=jeng37-micronova-diadema-idro-to-home-a&label=views&color=0e75b6&style=flat">
+  <a href="https://github.com/jeng37/Micronova-Diadema-IDRO-to-Home-Assistant/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/jeng37/Micronova-Diadema-IDRO-to-Home-Assistant?style=social"></a>
+  <a href="LICENSE"><img alt="license" src="https://img.shields.io/github/license/jeng37/Micronova-Diadema-IDRO-to-Home-Assistant?color=brightgreen"></a>
+  <img alt="ESPHome" src="https://img.shields.io/badge/ESPHome-2026.11-000000?logo=esphome&logoColor=white">
+</p>
+
+<a href="https://buymeacoffee.com/jeng37"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black"></a>
+
+☕ Gefällt dir das Projekt? Ein Kaffee hilft beim Weiterentwickeln. · Like this project? A coffee helps keep it going.
+<!-- micronova-header:end -->
+
 Diadema IDRO / Total Control app / uncloud to Home Assistant
 
 "uncloud" La Nordica Extraflame Diadema IDRO / NAVEL 2.0 Wifi Modul to Home Assistant.
@@ -99,12 +114,6 @@ esp8266:
 
 # Enable logging
 
-<!-- label-dev:badges:start -->
-<p>
-  <img alt="views" src="https://komarev.com/ghpvc/?username=jeng37-micronova-diadema-idro-to-home-a&label=views&color=0e75b6&style=flat">
-  <a href="https://buymeacoffee.com/jeng37"><img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?style=flat&logo=buymeacoffee&logoColor=black"></a>
-</p>
-<!-- label-dev:badges:end -->
 
 logger:
 
