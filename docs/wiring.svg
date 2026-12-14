@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="660" viewBox="0 0 1160 660" font-family="DejaVu Sans, Arial, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f0883e"/></marker>
+  </defs>
+  <rect width="1160" height="660" rx="14" fill="#0d1117"/>
+  <text x="40" y="46" font-size="22" font-weight="bold" fill="#e6edf3">Wiring · ESP32 Wemos D1 mini ↔ Micronova board + VL53L0X</text>
+  <text x="40" y="72" font-size="13" fill="#8b949e">UART2 1200 baud 8N2 · RX GPIO26 via 100k/220k divider · TX GPIO22 inverted by 2N2222 · ESP32 hears its own TX echo (discard_tx_echo: true)</text>
+
+  <!-- ===== Micronova box ===== -->
+  <rect x="40" y="130" width="190" height="200" rx="10" fill="#161b22" stroke="#30363d" stroke-width="2"/>
+  <text x="135" y="160" font-size="17" font-weight="bold" fill="#e6edf3" text-anchor="middle">MICRONOVA</text>
+  <text x="135" y="180" font-size="12" fill="#8b949e" text-anchor="middle">stove serial port</text>
+  <circle cx="230" cy="220" r="5" fill="#58a6ff"/><text x="218" y="225" font-size="14" fill="#e6edf3" text-anchor="end">DATA</text>
+  <circle cx="100" cy="330" r="5" fill="#f85149"/><text x="100" y="315" font-size="13" fill="#e6edf3" text-anchor="middle">VCC</text>
+  <circle cx="170" cy="330" r="5" fill="#8b949e"/><text x="170" y="315" font-size="13" fill="#e6edf3" text-anchor="middle">GND</text>
+
+  <!-- ===== DATA bus ===== -->
+  <line x1="230" y1="220" x2="330" y2="220" stroke="#58a6ff" stroke-width="3"/>
+  <circle cx="330" cy="220" r="5" fill="#58a6ff"/>
+  <!-- 100k -->
+  <line x1="330" y1="220" x2="380" y2="220" stroke="#58a6ff" stroke-width="3"/>
+  <rect x="380" y="206" width="70" height="28" rx="6" fill="#0d1117" stroke="#58a6ff" stroke-width="2.5"/>
+  <text x="415" y="225" font-size="14" font-weight="bold" fill="#58a6ff" text-anchor="middle">100k</text>
+  <line x1="450" y1="220" x2="520" y2="220" stroke="#58a6ff" stroke-width="3"/>
+  <circle cx="520" cy="220" r="5" fill="#58a6ff"/>
+  <text x="520" y="205" font-size="12" fill="#8b949e" text-anchor="middle">midpoint</text>
+  <line x1="520" y1="220" x2="700" y2="220" stroke="#58a6ff" stroke-width="3"/>
+  <!-- 220k to GND -->
+  <line x1="520" y1="220" x2="520" y2="250" stroke="#58a6ff" stroke-width="3"/>
+  <rect x="506" y="250" width="28" height="64" rx="6" fill="#0d1117" stroke="#58a6ff" stroke-width="2.5"/>
+  <text x="545" y="287" font-size="14" font-weight="bold" fill="#58a6ff">220k</text>
+  <line x1="520" y1="314" x2="520" y2="340" stroke="#8b949e" stroke-width="3"/>
+  <line x1="502" y1="340" x2="538" y2="340" stroke="#8b949e" stroke-width="3"/><line x1="508" y1="347" x2="532" y2="347" stroke="#8b949e" stroke-width="3"/><line x1="514" y1="354" x2="526" y2="354" stroke="#8b949e" stroke-width="3"/>
+
+  <!-- ===== Transistor (TX) ===== -->
+  <line x1="330" y1="220" x2="330" y2="385" stroke="#f0883e" stroke-width="3"/>
+  <circle cx="345" cy="410" r="30" fill="#0d1117" stroke="#f0883e" stroke-width="2.5"/>
+  <line x1="355" y1="392" x2="355" y2="428" stroke="#f0883e" stroke-width="4"/>
+  <line x1="330" y1="385" x2="355" y2="400" stroke="#f0883e" stroke-width="3"/>
+  <line x1="355" y1="420" x2="330" y2="436" stroke="#f0883e" stroke-width="3" marker-end="url(#arr)"/>
+  <line x1="330" y1="436" x2="330" y2="470" stroke="#8b949e" stroke-width="3"/>
+  <line x1="312" y1="470" x2="348" y2="470" stroke="#8b949e" stroke-width="3"/><line x1="318" y1="477" x2="342" y2="477" stroke="#8b949e" stroke-width="3"/><line x1="324" y1="484" x2="336" y2="484" stroke="#8b949e" stroke-width="3"/>
+  <text x="230" y="385" font-size="12" fill="#8b949e">collector</text>
+  <text x="240" y="452" font-size="12" fill="#8b949e">emitter</text>
+  <text x="345" y="372" font-size="13" font-weight="bold" fill="#f0883e" text-anchor="middle">2N2222</text>
+  <!-- base + 10k -->
+  <line x1="355" y1="410" x2="420" y2="410" stroke="#f0883e" stroke-width="3"/>
+  <rect x="420" y="396" width="64" height="28" rx="6" fill="#0d1117" stroke="#f0883e" stroke-width="2.5"/>
+  <text x="452" y="415" font-size="14" font-weight="bold" fill="#f0883e" text-anchor="middle">10k</text>
+  <line x1="484" y1="410" x2="700" y2="410" stroke="#f0883e" stroke-width="3"/>
+  <text x="392" y="403" font-size="12" fill="#8b949e" text-anchor="middle">base</text>
+
+  <!-- ===== ESP32 box ===== -->
+  <rect x="700" y="130" width="210" height="370" rx="10" fill="#161b22" stroke="#30363d" stroke-width="2"/>
+  <text x="805" y="160" font-size="17" font-weight="bold" fill="#e6edf3" text-anchor="middle">ESP32</text>
+  <text x="805" y="180" font-size="12" fill="#8b949e" text-anchor="middle">Wemos D1 mini 32</text>
+  <circle cx="700" cy="220" r="5" fill="#58a6ff"/><text x="712" y="225" font-size="14" fill="#e6edf3">GPIO26 · RX</text>
+  <circle cx="700" cy="410" r="5" fill="#f0883e"/><text x="712" y="415" font-size="14" fill="#e6edf3">GPIO22 · TX</text>
+  <circle cx="750" cy="500" r="5" fill="#f85149"/><text x="750" y="488" font-size="13" fill="#e6edf3" text-anchor="middle">5V</text>
+  <circle cx="820" cy="500" r="5" fill="#8b949e"/><text x="820" y="488" font-size="13" fill="#e6edf3" text-anchor="middle">GND</text>
+  <circle cx="910" cy="220" r="5" fill="#f85149"/><text x="898" y="225" font-size="14" fill="#e6edf3" text-anchor="end">3V3</text>
+  <circle cx="910" cy="260" r="5" fill="#8b949e"/><text x="898" y="265" font-size="14" fill="#e6edf3" text-anchor="end">GND</text>
+  <circle cx="910" cy="300" r="5" fill="#3fb950"/><text x="898" y="305" font-size="14" fill="#e6edf3" text-anchor="end">GPIO19 · SDA</text>
+  <circle cx="910" cy="340" r="5" fill="#3fb950"/><text x="898" y="345" font-size="14" fill="#e6edf3" text-anchor="end">GPIO23 · SCL</text>
+
+  <!-- ===== Power from stove ===== -->
+  <polyline points="100,330 100,560 750,560 750,500" fill="none" stroke="#f85149" stroke-width="3"/>
+  <polyline points="170,330 170,590 820,590 820,500" fill="none" stroke="#8b949e" stroke-width="3"/>
+  <text x="420" y="552" font-size="13" fill="#f85149" text-anchor="middle">VCC (stove) → 5V</text>
+  <text x="420" y="582" font-size="13" fill="#8b949e" text-anchor="middle">GND → GND</text>
+
+  <!-- ===== VL53L0X ===== -->
+  <rect x="990" y="190" width="140" height="180" rx="10" fill="#161b22" stroke="#30363d" stroke-width="2"/>
+  <text x="1060" y="390" font-size="15" font-weight="bold" fill="#e6edf3" text-anchor="middle">VL53L0X</text>
+  <text x="1060" y="408" font-size="12" fill="#8b949e" text-anchor="middle">pellet level laser</text>
+  <text x="1060" y="424" font-size="12" fill="#8b949e" text-anchor="middle">I²C 0x29 · 50 kHz</text>
+  <line x1="910" y1="220" x2="990" y2="220" stroke="#f85149" stroke-width="3"/><circle cx="990" cy="220" r="5" fill="#f85149"/><text x="1002" y="225" font-size="14" fill="#e6edf3">VIN</text>
+  <line x1="910" y1="260" x2="990" y2="260" stroke="#8b949e" stroke-width="3"/><circle cx="990" cy="260" r="5" fill="#8b949e"/><text x="1002" y="265" font-size="14" fill="#e6edf3">GND</text>
+  <line x1="910" y1="300" x2="990" y2="300" stroke="#3fb950" stroke-width="3"/><circle cx="990" cy="300" r="5" fill="#3fb950"/><text x="1002" y="305" font-size="14" fill="#e6edf3">SDA</text>
+  <line x1="910" y1="340" x2="990" y2="340" stroke="#3fb950" stroke-width="3"/><circle cx="990" cy="340" r="5" fill="#3fb950"/><text x="1002" y="345" font-size="14" fill="#e6edf3">SCL</text>
+  <text x="1060" y="448" font-size="11" fill="#8b949e" text-anchor="middle">XSHUT / INT: not connected</text>
+
+  <!-- ===== Legend ===== -->
+  <g font-size="13" fill="#e6edf3">
+    <line x1="40" y1="630" x2="70" y2="630" stroke="#58a6ff" stroke-width="3"/><text x="78" y="635">RX / DATA</text>
+    <line x1="190" y1="630" x2="220" y2="630" stroke="#f0883e" stroke-width="3"/><text x="228" y="635">TX (inverted)</text>
+    <line x1="360" y1="630" x2="390" y2="630" stroke="#f85149" stroke-width="3"/><text x="398" y="635">Power</text>
+    <line x1="470" y1="630" x2="500" y2="630" stroke="#8b949e" stroke-width="3"/><text x="508" y="635">GND</text>
+    <line x1="570" y1="630" x2="600" y2="630" stroke="#3fb950" stroke-width="3"/><text x="608" y="635">I²C</text>
+  </g>
+</svg>

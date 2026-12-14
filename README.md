@@ -288,6 +288,8 @@ VL53L0X: VIN 3V3, GND, SDA GPIO19, SCL GPIO23 (50 kHz)
 ```
 TX is inverted by the transistor; the ESP32 sees its own TX echo (`discard_tx_echo: true`).
 
+![Wiring diagram ESP32 ↔ Micronova + VL53L0X](docs/wiring.png)
+
 ## Installation
 
 1. Copy the contents of `esphome-v14/` to your ESPHome config folder (`/config/esphome/`), including `components/`.
