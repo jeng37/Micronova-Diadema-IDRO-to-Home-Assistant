@@ -323,8 +323,10 @@ Writing EEPROM parameters changes how the boiler burns and heats water. Change v
 
 **2 × 850 l buffer tanks · buffer charging pump · 2-buffer hysteresis · thresholds live from Home Assistant**
 
-> [!IMPORTANT]
-> **The complete buffer and pump control (Tasmota rule, Home Assistant thresholds, automatic/manual mode, threshold check and the dashboard below) only works with the conversion to a Sonoff THR316D flashed with Tasmota.** Without this THR316D conversion none of the functions in this section are available.
+> [!WARNING]
+> ## ⚠️ Requires the conversion to a Sonoff THR316D (Tasmota)
+> **The complete buffer and pump control only works with a Sonoff THR316D flashed with Tasmota.**
+> Without this conversion none of the following is available: Tasmota rule, thresholds from Home Assistant, automatic/manual mode, threshold check and the buffer dashboard.
 
 The buffer charging pump is switched by a **Sonoff THR316D** running **Tasmota**. One DS18B20 probe per buffer measures the temperature; a Tasmota rule switches the pump with a hysteresis over **both** buffers. Home Assistant sets the thresholds, switches between automatic and manual mode and checks every 5 minutes that Tasmota really uses the configured values.
 
