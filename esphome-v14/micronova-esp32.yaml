@@ -1,0 +1,2504 @@
+# ============================================================
+# MICRONOVA DIADEMA IDRO - WEMOS D1 MINI ESP32
+# PORT V14 - TECHNIKERMENUE LESEN/SCHREIBEN + RAW LIVE OFENSTATUS + CLEARLOG + LASER + SCANNER + OFEN-UHR WEB UI
+# + FORCED UART2 + ECHO-FIX + VL53L0X + TAG/UHRZEIT READ/WRITE
+# ============================================================
+#
+# TATSAECHLICHE MICRONOVA-VERDRAHTUNG (06.09.2026):
+#
+#   Micronova DATA -> 100k -> MITTELPUNKT -> GPIO26 (RX)
+#                                  |
+#                                 220k
+#                                  |
+#                                 GND
+#
+#   GPIO22 (TX) -> 10k -> 2N2222 Basis
+#   2N2222 Collector -> Micronova DATA
+#   2N2222 Emitter   -> GND
+#
+#   VCC-Sockel -> 5V
+#   GND        -> GND
+#
+# WICHTIG:
+# - GPIO26 ist der gemeinsame Punkt / RX-Eingang des 100k/220k-Teilers.
+# - GPIO22 ist TX und treibt ueber den vorhandenen 10k den 2N2222.
+# - Der 220k bleibt vom gemeinsamen Punkt nach GND.
+# - TX ist wegen des 2N2222 invertiert.
+# - Micronova sieht den eigenen TX-Echo; discard_tx_echo=true bleibt Pflicht.
+#
+# VL53L0X LASER:
+#   VCC/VIN -> 3V3
+#   GND     -> GND
+#   SDA     -> GPIO19
+#   SCL     -> GPIO23
+#   XSHUT   -> frei
+#   INT     -> frei
+#   I2C     -> 50 kHz
+#
+# UART:
+# - Micronova wird FEST auf ESP32 UART2 betrieben.
+# - UART2 TX = GPIO22, nur TX invertiert
+# - UART2 RX = GPIO26, normal
+# - 1200 Baud / 8N2
+# - UART0 bleibt fuer den seriellen Logger frei.
+#
+# SCANNER:
+# - READ ONLY
+# - RAM    location 0x00
+# - EEPROM location 0x20
+# - WRITE locations 0x80 / 0xA0 werden vom Scanner NIEMALS benutzt.
+# ============================================================
+
+packages:
+  base: !include devices/micronova-esp32.yaml
+  wochenplan: !include wochenplan.yaml
+  techniker: !include techniker.yaml
+
+external_components:
+  - source: components
+    components: [ micronova, micronova_uart2 ]
+
+
+# ============================================================
+# WEB SERVER V3
+# ============================================================
+web_server:
+  version: 3
+  log: true
+  js_include: scanner-popup-v8-techniker.js
+  sorting_groups:
+    - id: group_stove
+      name: "OFEN - LIVE WERTE"
+      sorting_weight: 10
+
+    - id: group_clock
+      name: "OFEN - TAG / UHRZEIT"
+      sorting_weight: 15
+
+    - id: group_scanner
+      name: "REGISTER SCANNER"
+      sorting_weight: 20
+
+    - id: group_laser
+      name: "PELLET LEVEL / LASER"
+      sorting_weight: 30
+
+    - id: group_system
+      name: "SYSTEM"
+      sorting_weight: 90
+
+    # Interne Techniker-Eintraege (eigenes Menue, nicht auf der Hauptseite)
+    - id: group_tech_intern
+      name: "TECHNIKER INTERN"
+      sorting_weight: 95
+
+
+
+
+# ============================================================
+# VL53L0X - PELLET LEVEL / I2C
+#
+# Neue freie Pins am Wemos D1 mini ESP32:
+#   SDA -> GPIO19
+#   SCL -> GPIO23
+#
+# GPIO22 ist fuer Micronova TX belegt.
+# GPIO26 ist fuer Micronova RX belegt.
+# ============================================================
+i2c:
+  id: laser_i2c
+  sda: GPIO19
+  scl: GPIO23
+  scan: false
+  frequency: 50kHz
+
+
+# ============================================================
+# MICRONOVA UART - FEST ESP32 UART2
+#
+# GPIO22 -> 10k -> 2N2222 Basis = TX
+# GPIO26 <- gemeinsamer Punkt des 100k/220k Teilers = RX
+#
+# Kein automatisches ESPHome-UART-Routing:
+# Der lokale micronova_uart2-Hub benutzt direkt ESP32 UART2.
+# ============================================================
+micronova_uart2:
+  id: micronova_uart
+
+
+micronova:
+  id: micronova_core
+  uart_id: micronova_uart
+
+  # ESP32 hardware UART sees the locally transmitted DATA bytes on RX.
+  # Discard this exact TX echo before validating the stove reply.
+  discard_tx_echo: true
+
+  # Hardwareseitig weiterhin Dummy/frei.
+  # Software-Dummy auf freiem GPIO21; hardwareseitig nicht angeschlossen.
+  enable_rx_pin: GPIO21
+
+  serial_reply_delay: 100ms
+  serial_reply_timeout: 500ms
+  # Schnellere Statusaktualisierung: komplette Micronova-Runde alle 2 Sekunden.
+  # Damit Statuswechsel in Home Assistant/Web nahezu live erscheinen.
+  update_interval: 2s
+
+
+# ============================================================
+# TEXT SENSORS
+# ============================================================
+text_sensor:
+  - platform: template
+    name: "Techniker Diagnose Live"
+    id: tech_v4_live
+    update_interval: 2s
+    lambda: |-
+      std::string out = (id(scanner_active) || id(scanner_preparing) || id(scanner_dump_active) || id(tech_active) || id(tech_preparing)) ? "PAUSE" : "RUN";
+      char buf[64];
+      if (id(tech_v4_raw).has_state() && !isnan(id(tech_v4_raw).state)) {
+        snprintf(buf, sizeof(buf), ";1D=%02X,%lu", (unsigned) id(tech_v4_raw).state, (unsigned long)((uint32_t)(millis() - id(tech_v4_last_ms))/1000U));
+        out += buf;
+      } else {
+        out += ";1D=--,0";
+      }
+      if (id(tech_v5_raw_1a).has_state() && !isnan(id(tech_v5_raw_1a).state)) {
+        snprintf(buf, sizeof(buf), ";1A=%02X,%lu", (unsigned) id(tech_v5_raw_1a).state, (unsigned long)((uint32_t)(millis() - id(tech_v5_ms_1a))/1000U));
+        out += buf;
+      } else {
+        out += ";1A=--,0";
+      }
+      if (id(tech_v5_raw_2e).has_state() && !isnan(id(tech_v5_raw_2e).state)) {
+        snprintf(buf, sizeof(buf), ";2E=%02X,%lu", (unsigned) id(tech_v5_raw_2e).state, (unsigned long)((uint32_t)(millis() - id(tech_v5_ms_2e))/1000U));
+        out += buf;
+      } else {
+        out += ";2E=--,0";
+      }
+      if (id(tech_v5_raw_45).has_state() && !isnan(id(tech_v5_raw_45).state)) {
+        snprintf(buf, sizeof(buf), ";45=%02X,%lu", (unsigned) id(tech_v5_raw_45).state, (unsigned long)((uint32_t)(millis() - id(tech_v5_ms_45))/1000U));
+        out += buf;
+      } else {
+        out += ";45=--,0";
+      }
+      if (id(tech_v5_raw_c5).has_state() && !isnan(id(tech_v5_raw_c5).state)) {
+        snprintf(buf, sizeof(buf), ";C5=%02X,%lu", (unsigned) id(tech_v5_raw_c5).state, (unsigned long)((uint32_t)(millis() - id(tech_v5_ms_c5))/1000U));
+        out += buf;
+      } else {
+        out += ";C5=--,0";
+      }
+      return {out};
+    web_server:
+      sorting_group_id: group_scanner
+      sorting_weight: 95
+
+  # ----------------------------------------------------------
+  # OFENSTATUS LIVE - 1:1 AUS DEM OFEN
+  #
+  # KEINE Berechnung, KEINE Temperaturpruefung, KEINE Umdeutung.
+  # Die Micronova-Komponente liest den Hauptstatus direkt aus
+  # RAM 0x21 und publiziert exakt diesen Ofenstatus.
+  #
+  # Beispiel bestaetigt am 04.11.2026:
+  #   RAM 0x21 = 0x04 -> Working
+  # ----------------------------------------------------------
+  - platform: micronova
+    stove_state:
+      id: stove_status_live
+      name: Stove status
+      web_server:
+        sorting_group_id: group_stove
+        sorting_weight: 80
+
+
+  # ----------------------------------------------------------
+  # SCANNER STATUS
+  # ----------------------------------------------------------
+  - platform: template
+    name: "Scanner Status"
+    id: scanner_status
+    update_interval: never
+    web_server:
+      sorting_group_id: group_scanner
+      sorting_weight: 10
+
+
+  - platform: template
+    name: "Laser Status"
+    id: laser_status
+    update_interval: never
+    web_server:
+      sorting_group_id: group_laser
+      sorting_weight: 5
+
+
+  # ----------------------------------------------------------
+  # OFEN TAG / UHRZEIT - LIVE ANZEIGE
+  # EEPROM READ: 0x20:F8/F9/FA
+  # ----------------------------------------------------------
+  - platform: template
+    name: "Ofen Wochentag"
+    id: stove_weekday_text
+    update_interval: never
+    icon: "mdi:calendar-week"
+    web_server:
+      sorting_group_id: group_clock
+      sorting_weight: 10
+
+  - platform: template
+    name: "Ofen Uhrzeit"
+    id: stove_clock_text
+    update_interval: never
+    icon: "mdi:clock-outline"
+    web_server:
+      sorting_group_id: group_clock
+      sorting_weight: 11
+
+  - platform: template
+    name: "Uhr Status"
+    id: stove_clock_status
+    update_interval: never
+    icon: "mdi:information-outline"
+    web_server:
+      sorting_group_id: group_clock
+      sorting_weight: 12
+
+
+# ============================================================
+# NUMBERS
+# ============================================================
+number:
+  - platform: template
+    name: "Startadresse fuer 16er Block"
+    id: scanner_start_address
+    min_value: 0
+    max_value: 255
+    step: 1
+    optimistic: true
+    restore_value: false
+    initial_value: 0
+    mode: box
+    web_server:
+      sorting_group_id: group_scanner
+      sorting_weight: 15
+
+  # ----------------------------------------------------------
+  # OFEN UHRZEIT EINSTELLEN
+  # Die Werte werden erst mit dem Speicher-Button geschrieben.
+  # ----------------------------------------------------------
+  - platform: template
+    name: "Stunde einstellen"
+    id: stove_hour_set
+    min_value: 0
+    max_value: 23
+    step: 1
+    optimistic: true
+    restore_value: false
+    initial_value: 0
+    mode: box
+    icon: "mdi:clock-time-four-outline"
+    web_server:
+      sorting_group_id: group_clock
+      sorting_weight: 30
+
+  - platform: template
+    name: "Minute einstellen"
+    id: stove_minute_set
+    min_value: 0
+    max_value: 59
+    step: 1
+    optimistic: true
+    restore_value: false
+    initial_value: 0
+    mode: box
+    icon: "mdi:clock-edit-outline"
+    web_server:
+      sorting_group_id: group_clock
+      sorting_weight: 31
+
+  - platform: micronova
+
+    thermostat_temperature:
+      name: H2o temperature
+      step: 1
+      web_server:
+        sorting_group_id: group_stove
+        sorting_weight: 20
+
+    power_level:
+      name: Power level
+      max_value: 5
+      web_server:
+        sorting_group_id: group_stove
+        sorting_weight: 30
+
+
+# ============================================================
+# SENSORS
+# ============================================================
+sensor:
+  # Home Assistant: ausschliesslich bekannte Temperatursensoren einlesen.
+  - platform: homeassistant
+    id: ha_temp_living
+    entity_id: sensor.nspanelliving_temperature
+    internal: true
+
+  - platform: homeassistant
+    id: ha_temp_hall
+    entity_id: sensor.nspanelhal_temperature
+    internal: true
+
+  # Raumtemperatur aus der Dropdown-Auswahl (keine Micronova-Solltemperatur).
+  - platform: template
+    id: selected_room_temperature
+    name: "Raumtemperatur Ist (ausgewaehlt)"
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    update_interval: 10s
+    lambda: |-
+      if (id(room_temperature_source).current_option() == "Wohnzimmer (NSPanel)") {
+        if (id(ha_temp_living).has_state()) return id(ha_temp_living).state;
+      } else if (id(room_temperature_source).current_option() == "Flur (NSPanel)") {
+        if (id(ha_temp_hall).has_state()) return id(ha_temp_hall).state;
+      }
+      return NAN;
+    web_server:
+      sorting_group_id: group_stove
+      sorting_weight: 10
+
+  - platform: micronova
+
+    water_temperature:
+      name: Water temperature
+      memory_location: 0x00
+      memory_address: 0x01
+      web_server:
+        sorting_group_id: group_stove
+        sorting_weight: 11
+
+    fumes_temperature:
+      name: Fumes temperature
+      web_server:
+        sorting_group_id: group_stove
+        sorting_weight: 50
+
+    stove_power:
+      name: Stove power level
+      memory_location: 0x20
+      memory_address: 0x85
+      web_server:
+        sorting_group_id: group_stove
+        sorting_weight: 40
+
+    fan_speed:
+      fan_rpm_offset: 240
+      name: Fan RPM
+      web_server:
+        sorting_group_id: group_stove
+        sorting_weight: 60
+
+    water_pressure:
+      name: Water pressure
+      web_server:
+        sorting_group_id: group_stove
+        sorting_weight: 70
+
+    memory_address_sensor2:
+      memory_location: 0x20
+      memory_address: 0x0C
+      name: H2o Temperature Setpoint
+      web_server:
+        sorting_group_id: group_stove
+        sorting_weight: 21
+
+    # READ-ONLY: Rohregister nur fuer Diagnose.
+    # WICHTIG: Diese Werte duerfen den Stove status NICHT veraendern.
+    # Der Ofenstatus kommt ausschliesslich direkt aus RAM 0x21.
+    memory_address_sensor:
+      memory_location: 0x00
+      memory_address: 0x23
+      name: "Status Rohwert RAM 0x23"
+      accuracy_decimals: 0
+      web_server:
+        sorting_group_id: group_stove
+        sorting_weight: 81
+
+    memory_address_sensor1:
+      memory_location: 0x00
+      memory_address: 0x34
+      name: "Status Rohwert RAM 0x34"
+      accuracy_decimals: 0
+      web_server:
+        sorting_group_id: group_stove
+        sorting_weight: 82
+
+
+  # ----------------------------------------------------------
+  # VL53L0X PELLET LEVEL - STABLE V4
+  #
+  # KALIBRIERUNG PELLETBEHAELTER 22.10.2026:
+  #
+  #   >=65 cm = 0 % Fuellstand (real kalibrierter Leerpunkt)
+  #   42 cm =  25 % Fuellstand
+  #   22 cm =  50 % Fuellstand
+  #   10 cm =  90 % Fuellstand
+  #   <=4.3 cm = 100 % Anzeige (obere Saettigungsgrenze)
+  #
+  # HINWEIS:
+  # - Der Tank kann bis ca. 4 cm oberhalb der Laser-Unterkante
+  #   gefuellt werden.
+  # - Der VL53L0X kann den Bereich oberhalb seiner Unterkante nicht
+  #   direkt messen. Ab <=4.3 cm wird die Anzeige auf 100 % begrenzt.
+  # - Die Kennlinie wird zwischen den Stuetzpunkten linear interpoliert.
+  # - Der real kalibrierte Leerpunkt liegt bei 65 cm.
+  #
+  # WICHTIGE FIXES:
+  # - long_range AUS
+  # - signal_rate_limit = 0.25 MCPS
+  # - timing_budget = 100 ms
+  # - KEIN persistenter Median-Filter
+  # - Jeder 3er-Burst wird neu gestartet und separat ausgewertet
+  # ----------------------------------------------------------
+  - platform: vl53l0x
+    id: pellet_distance_raw
+    internal: true
+    i2c_id: laser_i2c
+    address: 0x29
+    update_interval: never
+
+    long_range: false
+    signal_rate_limit: 0.25
+    timeout: 20ms
+    timing_budget: 100000us
+
+    on_raw_value:
+      then:
+        - lambda: |-
+            if (isnan(x)) {
+              ESP_LOGW("laser_io", "VL53L0X RX <- ungueltige Messung / NaN");
+              return;
+            }
+
+            ESP_LOGI("laser_io",
+                     "VL53L0X RX <- Einzelmessung %.3f m",
+                     x);
+
+            // Nur Werte einsammeln, die zu einem aktuell gestarteten Burst
+            // gehoeren. Dadurch werden alte Messungen NIE mit einem neuen
+            // RESCAN/Burst vermischt.
+            if (!id(laser_burst_active)) {
+              ESP_LOGD("laser_io",
+                       "Messung ausserhalb Burst ignoriert: %.3f m",
+                       x);
+              return;
+            }
+
+            const int n = id(laser_sample_count);
+
+            if (n == 0) {
+              id(laser_sample_1) = x;
+            } else if (n == 1) {
+              id(laser_sample_2) = x;
+            } else if (n == 2) {
+              id(laser_sample_3) = x;
+            } else {
+              return;
+            }
+
+            id(laser_sample_count) = n + 1;
+
+            ESP_LOGI("laser_io",
+                     "VL53L0X BURST <- Sample %d/3 = %.3f m",
+                     id(laser_sample_count),
+                     x);
+
+            if (id(laser_sample_count) < 3) {
+              return;
+            }
+
+            float a = id(laser_sample_1);
+            float b = id(laser_sample_2);
+            float c = id(laser_sample_3);
+
+            // Median aus GENAU diesem einen 3er-Burst.
+            if (a > b) {
+              float t = a;
+              a = b;
+              b = t;
+            }
+
+            if (b > c) {
+              float t = b;
+              b = c;
+              c = t;
+            }
+
+            if (a > b) {
+              float t = a;
+              a = b;
+              b = t;
+            }
+
+            const float median = b;
+
+            // ------------------------------------------------------
+            // PELLETBEHAELTER-KENNLINIE
+            //
+            // Reale Stuetzpunkte / aktuelle Kalibrierung:
+            //
+            //   65.0 cm =   0 %  (Behaelter leer - real gemessen)
+            //   42.0 cm =  25 %
+            //   22.0 cm =  50 %
+            //   10.0 cm =  90 %
+            //   <=4.3 cm = 100 % ANZEIGE (Saettigung; Ueberfuellung nicht messbar)
+            //
+            // Zwischen den Punkten wird linear interpoliert.
+            // Negative Abstaende sind mit dem VL53L0X nicht messbar.
+            // Ein Messwert <=4.3 cm wird daher auf 100 % begrenzt.
+            // ------------------------------------------------------
+
+            const float distance_cm = median * 100.0f;
+
+            constexpr float DIST_0_PERCENT_CM   = 65.0f;
+            constexpr float DIST_25_PERCENT_CM  = 42.0f;
+            constexpr float DIST_50_PERCENT_CM  = 22.0f;
+            constexpr float DIST_90_PERCENT_CM  = 10.0f;
+            constexpr float DIST_100_PERCENT_CM = 4.3f;
+
+            float fill_pct = 0.0f;
+
+            if (distance_cm >= DIST_0_PERCENT_CM) {
+
+              // 65 cm oder mehr = sicher leer
+              fill_pct = 0.0f;
+
+            } else if (distance_cm >= DIST_25_PERCENT_CM) {
+
+              // 65 -> 42 cm
+              //  0 -> 25 %
+              fill_pct =
+                0.0f +
+                (DIST_0_PERCENT_CM - distance_cm) *
+                25.0f /
+                (DIST_0_PERCENT_CM - DIST_25_PERCENT_CM);
+
+            } else if (distance_cm >= DIST_50_PERCENT_CM) {
+
+              // 42 -> 22 cm
+              // 25 -> 50 %
+              fill_pct =
+                25.0f +
+                (DIST_25_PERCENT_CM - distance_cm) *
+                25.0f /
+                (DIST_25_PERCENT_CM - DIST_50_PERCENT_CM);
+
+            } else if (distance_cm >= DIST_90_PERCENT_CM) {
+
+              // 22 -> 10 cm
+              // 50 -> 90 %
+              fill_pct =
+                50.0f +
+                (DIST_50_PERCENT_CM - distance_cm) *
+                40.0f /
+                (DIST_50_PERCENT_CM - DIST_90_PERCENT_CM);
+
+            } else if (distance_cm >= DIST_100_PERCENT_CM) {
+
+              // 10 -> 4.3 cm
+              // 90 -> 100 %
+              fill_pct =
+                90.0f +
+                (DIST_90_PERCENT_CM - distance_cm) *
+                10.0f /
+                (DIST_90_PERCENT_CM - DIST_100_PERCENT_CM);
+
+            } else {
+
+              fill_pct = 100.0f;
+            }
+
+            // Sicherheitsbegrenzung
+            if (fill_pct < 0.0f) {
+              fill_pct = 0.0f;
+            }
+
+            if (fill_pct > 100.0f) {
+              fill_pct = 100.0f;
+            }
+
+            float empty_pct = 100.0f - fill_pct;
+
+            if (empty_pct < 0.0f) {
+              empty_pct = 0.0f;
+            }
+
+            if (empty_pct > 100.0f) {
+              empty_pct = 100.0f;
+            }
+
+            ESP_LOGI("laser_io",
+                     "VL53L0X RESULT <- Burst [%.3f / %.3f / %.3f] -> Median %.3f m / %.1f cm -> Fuellstand %.1f %% / Leerstand %.1f %%",
+                     id(laser_sample_1),
+                     id(laser_sample_2),
+                     id(laser_sample_3),
+                     median,
+                     distance_cm,
+                     fill_pct,
+                     empty_pct);
+
+            id(pellet_distance).publish_state(median);
+            id(pellet_distance_cm).publish_state(distance_cm);
+            id(pellet_level).publish_state(fill_pct);
+            id(pellet_empty).publish_state(empty_pct);
+
+            id(laser_burst_active) = false;
+
+            char status[80];
+            snprintf(status, sizeof(status),
+                     "ONLINE - stabiler Median | Auto alle %d min",
+                     id(laser_interval_minutes));
+            id(laser_status).publish_state(status);
+
+  - platform: template
+    id: pellet_distance
+    name: "Pellet Abstand"
+    unit_of_measurement: "m"
+    device_class: distance
+    state_class: measurement
+    accuracy_decimals: 3
+    update_interval: never
+    web_server:
+      sorting_group_id: group_laser
+      sorting_weight: 10
+
+  - platform: template
+    id: pellet_distance_cm
+    name: "Pellet Abstand cm"
+    unit_of_measurement: "cm"
+    device_class: distance
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+    web_server:
+      sorting_group_id: group_laser
+      sorting_weight: 20
+
+  - platform: template
+    id: pellet_level
+    name: "Pellet Fuellstand"
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    update_interval: never
+    web_server:
+      sorting_group_id: group_laser
+      sorting_weight: 30
+
+  - platform: template
+    id: pellet_empty
+    name: "Pellet Leerstand"
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    update_interval: never
+    web_server:
+      sorting_group_id: group_laser
+      sorting_weight: 31
+
+  - platform: template
+    name: "Scan Fortschritt"
+    id: scanner_progress
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    update_interval: never
+    web_server:
+      sorting_group_id: group_scanner
+      sorting_weight: 13
+
+
+  # V4: existing Micronova scheduler, read-only service candidate.
+  - platform: micronova
+    memory_address_sensor:
+      id: tech_v4_raw
+      internal: true
+      memory_location: 0x00
+      memory_address: 0x1D
+      accuracy_decimals: 0
+      on_value:
+        then:
+          - lambda: |-
+              if (!isnan(x)) id(tech_v4_last_ms) = millis();
+              id(tech_v4_seen) = true;
+
+  - platform: micronova
+    memory_address_sensor:
+      id: tech_v5_raw_1a
+      internal: true
+      memory_location: 0x00
+      memory_address: 0x1A
+      accuracy_decimals: 0
+      on_value:
+        then:
+          - lambda: |-
+              if (!isnan(x)) id(tech_v5_ms_1a) = millis();
+
+  - platform: micronova
+    memory_address_sensor:
+      id: tech_v5_raw_2e
+      internal: true
+      memory_location: 0x00
+      memory_address: 0x2E
+      accuracy_decimals: 0
+      on_value:
+        then:
+          - lambda: |-
+              if (!isnan(x)) id(tech_v5_ms_2e) = millis();
+
+  - platform: micronova
+    memory_address_sensor:
+      id: tech_v5_raw_45
+      internal: true
+      memory_location: 0x00
+      memory_address: 0x45
+      accuracy_decimals: 0
+      on_value:
+        then:
+          - lambda: |-
+              if (!isnan(x)) id(tech_v5_ms_45) = millis();
+
+  - platform: micronova
+    memory_address_sensor:
+      id: tech_v5_raw_c5
+      internal: true
+      memory_location: 0x00
+      memory_address: 0xC5
+      accuracy_decimals: 0
+      on_value:
+        then:
+          - lambda: |-
+              if (!isnan(x)) id(tech_v5_ms_c5) = millis();
+
+
+# ============================================================
+# SWITCHES
+# ============================================================
+switch:
+  - platform: micronova
+    stove:
+      name: Stove on-off switch
+      web_server:
+        sorting_group_id: group_stove
+        sorting_weight: 90
+
+
+# ============================================================
+# SCANNER STATE
+# ============================================================
+globals:
+  - id: tech_v5_ms_1a
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
+  - id: tech_v5_ms_2e
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
+  - id: tech_v5_ms_45
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
+  - id: tech_v5_ms_c5
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
+  - id: tech_v4_last_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
+  - id: tech_v4_seen
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: laser_online
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  - id: laser_status_initialized
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  - id: laser_burst_active
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  - id: laser_sample_count
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+  - id: laser_sample_1
+    type: float
+    restore_value: no
+    initial_value: "0.0"
+
+  - id: laser_sample_2
+    type: float
+    restore_value: no
+    initial_value: "0.0"
+
+  - id: laser_sample_3
+    type: float
+    restore_value: no
+    initial_value: "0.0"
+
+  # Gewaehltes automatische Laser-Messintervall in Minuten.
+  - id: laser_interval_minutes
+    type: int
+    restore_value: no
+    initial_value: "1"
+
+  # Zeitpunkt des letzten gestarteten Laser-Bursts.
+  # Manueller RESCAN und Auto-Burst setzen diesen Wert neu,
+  # damit der naechste Auto-Scan erst nach dem vollen Intervall kommt.
+  - id: laser_last_burst_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+
+  - id: scanner_active
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  - id: scanner_preparing
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  # 0..511:
+  #   0..255   = RAM    location 0x00
+  #   256..511 = EEPROM location 0x20
+  - id: scanner_scan_start_index
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+  - id: scanner_scan_end_index
+    type: int
+    restore_value: no
+    initial_value: "255"
+
+  - id: scanner_index
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+  # 0 = SEND, 1 = WAIT RX
+  - id: scanner_phase
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+  - id: scanner_request_started
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+
+  - id: scanner_valid_count
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+  - id: scanner_timeout_count
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+  - id: scanner_bad_checksum_count
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+  - id: scanner_changed_count
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+  - id: scanner_reset_baseline_requested
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  # Scan-Bericht wird nach dem eigentlichen Scan ZEILENWEISE ausgegeben.
+  # Das verhindert, dass der ESPHome/API-Logpuffer bei 256/512 Registern
+  # in einem einzigen Burst ueberlaeuft und das Web-UI Berichtzeilen verliert.
+  - id: scanner_dump_active
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  - id: scanner_dump_index
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+  - id: scanner_dump_next_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+
+
+  # ----------------------------------------------------------
+  # OFEN-UHR READ/WRITE STATE
+  # F8 = Wochentag 1..7
+  # F9 = Stunde BCD
+  # FA = Minute BCD
+  # ----------------------------------------------------------
+  - id: clock_read_preparing
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  - id: clock_read_active
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  - id: clock_read_phase
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+  - id: clock_read_step
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+  - id: clock_request_started
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+
+  - id: clock_raw_day
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+  - id: clock_raw_hour
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+  - id: clock_raw_minute
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+  # Bei true werden die Editierfelder beim naechsten erfolgreichen
+  # Read mit der echten Ofenzeit synchronisiert.
+  - id: clock_controls_sync_requested
+    type: bool
+    restore_value: no
+    initial_value: "true"
+
+  # Ofenuhr nur bei Bedarf lesen (Start, Knopf, nach Speichern).
+  # Dazwischen zaehlt der ESP32 lokal weiter - ohne UART-Zugriff.
+  - id: clock_initial_done
+    type: bool
+    restore_value: no
+    initial_value: "false"
+  - id: clock_base_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+  - id: clock_base_day
+    type: int
+    restore_value: no
+    initial_value: "0"
+  - id: clock_base_minutes
+    type: int
+    restore_value: no
+    initial_value: "0"
+  - id: clock_shown_minutes
+    type: int
+    restore_value: no
+    initial_value: "-1"
+
+
+# ============================================================
+# SCAN-BEREICH DROPDOWN
+# ============================================================
+select:
+  # Nur zwei bestaetigte Home-Assistant-Temperatursensoren.
+  - platform: template
+    name: "Raumtemperatur Quelle"
+    id: room_temperature_source
+    icon: mdi:thermometer
+    optimistic: true
+    restore_value: true
+    initial_option: "Wohnzimmer (NSPanel)"
+    options:
+      - "Wohnzimmer (NSPanel)"
+      - "Flur (NSPanel)"
+    on_value:
+      then:
+        - component.update: selected_room_temperature
+    web_server:
+      sorting_group_id: group_stove
+      sorting_weight: 9
+
+  # ----------------------------------------------------------
+  # OFEN WOCHENTAG EINSTELLEN
+  # Wird erst mit TAG / UHRZEIT SPEICHERN in den Ofen geschrieben.
+  # ----------------------------------------------------------
+  - platform: template
+    name: "Wochentag einstellen"
+    id: stove_weekday_set
+    optimistic: true
+    restore_value: false
+    initial_option: "Jeudi (Donnerstag)"
+    options:
+      - "Lundi (Montag)"
+      - "Mardi (Dienstag)"
+      - "Mercredi (Mittwoch)"
+      - "Jeudi (Donnerstag)"
+      - "Vendredi (Freitag)"
+      - "Samedi (Samstag)"
+      - "Dimanche (Sonntag)"
+    web_server:
+      sorting_group_id: group_clock
+      sorting_weight: 20
+
+  - platform: template
+    name: "Scan Bereich"
+    id: scanner_area
+    optimistic: true
+    restore_value: true
+    initial_option: "RAM 0x00 - ALLE 256"
+    options:
+      - "RAM 0x00 - ALLE 256"
+      - "EEPROM 0x20 - ALLE 256"
+      - "RAM + EEPROM - ALLE 512"
+      - "RAM 0x00 - 16 ab Startadresse"
+      - "EEPROM 0x20 - 16 ab Startadresse"
+    web_server:
+      sorting_group_id: group_scanner
+      sorting_weight: 11
+
+  # ----------------------------------------------------------
+  # LASER AUTO-SCAN INTERVALL
+  # Auswahl 1..15 Minuten.
+  # Beispiel: "5" = exakt ein automatischer 3er-Burst alle 5 Minuten.
+  # Manueller RESCAN bleibt jederzeit sofort moeglich.
+  # ----------------------------------------------------------
+  - platform: template
+    name: "Laser Scan Intervall (Minuten)"
+    id: laser_scan_interval
+    optimistic: true
+    restore_value: true
+    initial_option: "1"
+    options:
+      - "1"
+      - "2"
+      - "3"
+      - "4"
+      - "5"
+      - "6"
+      - "7"
+      - "8"
+      - "9"
+      - "10"
+      - "11"
+      - "12"
+      - "13"
+      - "14"
+      - "15"
+    on_value:
+      then:
+        - lambda: |-
+            int minutes = atoi(x.c_str());
+            if (minutes < 1) minutes = 1;
+            if (minutes > 15) minutes = 15;
+
+            id(laser_interval_minutes) = minutes;
+
+            // Ab Aenderungszeitpunkt beginnt das neue Intervall neu.
+            id(laser_last_burst_ms) = millis();
+
+            ESP_LOGI("ui_action",
+                     "LASER SCAN INTERVALL <- %d Minute(n)",
+                     minutes);
+
+            if (id(laser_online)) {
+              char status[80];
+              snprintf(status, sizeof(status),
+                       "ONLINE - Auto-Scan alle %d min",
+                       minutes);
+              id(laser_status).publish_state(status);
+            }
+    web_server:
+      sorting_group_id: group_laser
+      sorting_weight: 40
+
+
+# ============================================================
+# BUTTONS
+# ============================================================
+button:
+  # ----------------------------------------------------------
+  # OFEN TAG / UHRZEIT SPEICHERN
+  #
+  # Bestaetigte READ-Register:
+  #   0x20:F8 = Wochentag 1..7
+  #   0x20:F9 = Stunde BCD
+  #   0x20:FA = Minute BCD
+  #
+  # Micronova WRITE-Bank fuer EEPROM = 0xA0.
+  # Es wird NUR bei Tastendruck geschrieben.
+  # ----------------------------------------------------------
+  - platform: template
+    name: "TAG UND UHRZEIT SPEICHERN"
+    id: stove_clock_save
+    icon: "mdi:content-save-clock"
+    web_server:
+      sorting_group_id: group_clock
+      sorting_weight: 40
+    on_press:
+      - if:
+          condition:
+            lambda: |-
+              return !id(scanner_active) &&
+                     !id(scanner_preparing) &&
+                     !id(scanner_dump_active) &&
+                     !id(clock_read_preparing) &&
+                     !id(clock_read_active) &&
+                     !id(tech_preparing) &&
+                     !id(tech_active);
+          then:
+            - lambda: |-
+                const auto day_option = id(stove_weekday_set).current_option();
+
+                uint8_t day = 0;
+                if (day_option == "Lundi (Montag)") day = 1;
+                else if (day_option == "Mardi (Dienstag)") day = 2;
+                else if (day_option == "Mercredi (Mittwoch)") day = 3;
+                else if (day_option == "Jeudi (Donnerstag)") day = 4;
+                else if (day_option == "Vendredi (Freitag)") day = 5;
+                else if (day_option == "Samedi (Samstag)") day = 6;
+                else if (day_option == "Dimanche (Sonntag)") day = 7;
+
+                const int hour = (int) id(stove_hour_set).state;
+                const int minute = (int) id(stove_minute_set).state;
+
+                if (day < 1 || day > 7 ||
+                    hour < 0 || hour > 23 ||
+                    minute < 0 || minute > 59) {
+                  id(stove_clock_status).publish_state(
+                    "ABBRUCH - Tag oder Uhrzeit ungueltig"
+                  );
+                  return;
+                }
+
+                // Dezimal -> BCD
+                const uint8_t hour_bcd =
+                  (uint8_t) (((hour / 10) << 4) | (hour % 10));
+                const uint8_t minute_bcd =
+                  (uint8_t) (((minute / 10) << 4) | (minute % 10));
+
+                char status[128];
+                snprintf(status, sizeof(status),
+                         "WRITE -> Tag=%u Zeit=%02d:%02d - bitte warten...",
+                         (unsigned) day, hour, minute);
+                id(stove_clock_status).publish_state(status);
+
+                ESP_LOGI("clock_io",
+                         "CLOCK WRITE REQUEST <- F8=%02X F9=%02X FA=%02X",
+                         day, hour_bcd, minute_bcd);
+
+                // EEPROM WRITE: Read-Bank 0x20 -> Write-Bank 0xA0
+                // Der vorhandene Micronova-Treiber erzeugt Checksumme,
+                // verarbeitet TX-Echo und prueft die Ofenantwort.
+                id(micronova_core).queue_write_request(0xA0, 0xF8, day);
+                id(micronova_core).queue_write_request(0xA0, 0xF9, hour_bcd);
+                id(micronova_core).queue_write_request(0xA0, 0xFA, minute_bcd);
+
+                // Nach dem Schreiben die Werte wieder direkt aus dem Ofen laden.
+                id(clock_controls_sync_requested) = true;
+
+            # Warten, bis die drei Writes aus der Write-Queue wirklich
+            # abgearbeitet sind (is_bus_idle() im lokalen Micronova-Treiber).
+            - delay: 200ms
+            - wait_until:
+                condition:
+                  lambda: 'return id(micronova_core).is_bus_idle();'
+                timeout: 10s
+
+            # Anschliessend die geschriebenen Werte direkt zur Kontrolle
+            # wieder aus EEPROM F8/F9/FA lesen.
+            - script.execute: prepare_clock_read
+          else:
+            - lambda: |-
+                id(stove_clock_status).publish_state(
+                  "NICHT GESCHRIEBEN - Scanner/Uhrlesung ist aktiv"
+                );
+
+  # ----------------------------------------------------------
+  # Editierfelder mit dem echten aktuellen Ofenwert laden.
+  # ----------------------------------------------------------
+  - platform: template
+    name: "AKTUELLE OFENZEIT LADEN"
+    id: stove_clock_reload
+    icon: "mdi:refresh"
+    web_server:
+      sorting_group_id: group_clock
+      sorting_weight: 41
+    on_press:
+      - lambda: |-
+          id(clock_controls_sync_requested) = true;
+      - script.execute: prepare_clock_read
+
+  # ----------------------------------------------------------
+  # SYSTEM STATUS - logs a compact current snapshot.
+  # This is also called automatically once when the web UI opens.
+  # ----------------------------------------------------------
+  - platform: template
+    name: "SYSTEM STATUS LOG"
+    id: system_status_log
+    icon: "mdi:information-outline"
+    web_server:
+      sorting_group_id: group_system
+      sorting_weight: 5
+    on_press:
+      - lambda: |-
+          char ip_buf[esphome::network::IP_ADDRESS_BUFFER_SIZE] = "0.0.0.0";
+          for (auto &addr : esphome::wifi::global_wifi_component->get_ip_addresses()) {
+            if (addr.is_set() && addr.is_ip4()) {
+              addr.str_to(ip_buf);
+              break;
+            }
+          }
+          const bool wifi_connected =
+            esphome::wifi::global_wifi_component->is_connected();
+          const int rssi =
+            (int) esphome::wifi::global_wifi_component->wifi_rssi();
+          const uint32_t uptime_s = millis() / 1000UL;
+
+          ESP_LOGI("system",
+                   "STATUS <- Micronova-ESP32 | ESPHome " ESPHOME_VERSION " | uptime=%us",
+                   (unsigned) uptime_s);
+
+          ESP_LOGI("system",
+                   "NETWORK <- WiFi=%s | IP=%s | RSSI=%d dBm | Web=80 | API=ready | OTA=ready",
+                   wifi_connected ? "CONNECTED" : "DISCONNECTED",
+                   ip_buf, rssi);
+
+          ESP_LOGI("system",
+                   "MICRONOVA <- UART 1200 8N2 | TX=GPIO22 | RX=GPIO26 | echo-discard=ON");
+
+          ESP_LOGI("system",
+                   "LASER <- VL53L0X 0x29 | SDA=GPIO19 | SCL=GPIO23 | state=%s",
+                   id(laser_online) ? "ONLINE" : "OFFLINE");
+
+          ESP_LOGI("system",
+                   "SCANNER <- %s | Bereich='%s'",
+                   (id(scanner_active) || id(scanner_preparing) || id(scanner_dump_active)) ? "ACTIVE" : "IDLE",
+                   id(scanner_area).current_option().c_str());
+      # Popup im Web (Systeminfo) mit aktuellen Daten fuellen
+      - script.execute: sysinfo_publish
+
+  # ----------------------------------------------------------
+  # REBOOT ist ein echter Button ohne persistenten ON/OFF-State.
+  # ----------------------------------------------------------
+  - platform: restart
+    id: reboot_esp32_internal
+    internal: true
+
+  - platform: template
+    name: "REBOOT ESP32"
+    id: reboot_esp32
+    icon: "mdi:restart"
+    web_server:
+      sorting_group_id: group_system
+      sorting_weight: 10
+    on_press:
+      - lambda: |-
+          ESP_LOGI("ui_action",
+                   "BUTTON REBOOT ESP32 gedrueckt -> lokaler ESP32-Reboot");
+      - delay: 200ms
+      - button.press: reboot_esp32_internal
+
+  - platform: micronova
+    custom_button:
+      name: Custom button
+      memory_location: 0xA0
+      memory_address: 0x0C
+      memory_data: 0x41
+      web_server:
+        sorting_group_id: group_stove
+        sorting_weight: 100
+
+  # ----------------------------------------------------------
+  # MANUELLER VL53L0X RESCAN
+  #
+  # 1) prueft I2C-Adresse 0x29 sofort
+  # 2) wenn gefunden: native VL53L0X-Komponente neu initialisieren
+  # 3) danach sofort einen 3er-Messburst starten
+  # ----------------------------------------------------------
+  - platform: template
+    name: "RESCAN VL53L0X"
+    id: rescan_vl53l0x
+    icon: "mdi:laser-pointer"
+    web_server:
+      sorting_group_id: group_laser
+      sorting_weight: 30
+    on_press:
+      - lambda: |-
+          ESP_LOGI("ui_action", "BUTTON RESCAN VL53L0X gedrueckt");
+          ESP_LOGI("laser_io", "I2C TX -> Adresse 0x29: ACK/Praesenztest");
+
+          const auto err = id(laser_i2c).write(0x29, nullptr, 0);
+
+          if (err == esphome::i2c::ERROR_OK) {
+            ESP_LOGI("laser_io",
+                     "I2C RX <- Adresse 0x29: ACK (VL53L0X gefunden)");
+          } else {
+            ESP_LOGW("laser_io",
+                     "I2C RX <- Adresse 0x29: NACK/Fehler %d (nicht gefunden)",
+                     (int) err);
+          }
+
+          id(laser_status).publish_state("MANUELLER RESCAN...");
+      - script.execute: laser_check_and_recover
+      - script.wait: laser_check_and_recover
+      - if:
+          condition:
+            lambda: |-
+              return id(laser_online) &&
+                     !id(pellet_distance_raw).is_failed();
+          then:
+            - lambda: |-
+                ESP_LOGI("laser_io",
+                         "RESCAN RESULT <- ONLINE; starte stabilen 3er-Burst");
+                id(laser_status).publish_state(
+                  "ONLINE - starte stabilen 3er-Burst"
+                );
+            - script.execute: laser_measure_burst
+          else:
+            - lambda: |-
+                ESP_LOGW("laser_io",
+                         "RESCAN RESULT <- OFFLINE; Auto-Retry in 5 Minuten");
+                id(laser_status).publish_state(
+                  "OFFLINE - nicht gefunden; Auto-Retry in 5 Minuten"
+                );
+
+  # ----------------------------------------------------------
+  # EIN Startknopf fuer alle Bereiche.
+  # Bereich wird oben im Dropdown "Scan Bereich" gewaehlt.
+  # ----------------------------------------------------------
+  - platform: template
+    name: "SCAN STARTEN"
+    icon: "mdi:database-search"
+    web_server:
+      sorting_group_id: group_scanner
+      sorting_weight: 20
+    on_press:
+      - if:
+          condition:
+            lambda: |-
+              return !id(scanner_active) &&
+                     !id(scanner_preparing) &&
+                     !id(scanner_dump_active) &&
+                     !id(clock_read_preparing) &&
+                     !id(clock_read_active) &&
+                     !id(tech_preparing) &&
+                     !id(tech_active);
+          then:
+            - lambda: |-
+                const auto area = id(scanner_area).current_option();
+
+                int a = (int) id(scanner_start_address).state;
+                if (a < 0) a = 0;
+                if (a > 255) a = 255;
+
+                if (area == "RAM 0x00 - ALLE 256") {
+                  id(scanner_scan_start_index) = 0;
+                  id(scanner_scan_end_index) = 255;
+
+                } else if (area == "EEPROM 0x20 - ALLE 256") {
+                  id(scanner_scan_start_index) = 256;
+                  id(scanner_scan_end_index) = 511;
+
+                } else if (area == "RAM + EEPROM - ALLE 512") {
+                  id(scanner_scan_start_index) = 0;
+                  id(scanner_scan_end_index) = 511;
+
+                } else if (area == "RAM 0x00 - 16 ab Startadresse") {
+                  id(scanner_scan_start_index) = a;
+                  id(scanner_scan_end_index) = a + 15;
+                  if (id(scanner_scan_end_index) > 255)
+                    id(scanner_scan_end_index) = 255;
+
+                } else {
+                  // EEPROM 0x20 - 16 ab Startadresse
+                  id(scanner_scan_start_index) = 256 + a;
+                  id(scanner_scan_end_index) = 256 + a + 15;
+                  if (id(scanner_scan_end_index) > 511)
+                    id(scanner_scan_end_index) = 511;
+                }
+
+                ESP_LOGI("ui_action",
+                         "BUTTON SCAN STARTEN gedrueckt -> Bereich='%s', Index %d..%d",
+                         area.c_str(),
+                         id(scanner_scan_start_index),
+                         id(scanner_scan_end_index));
+                ESP_LOGI("scanner_io",
+                         "TX -> Micronova READ-only Scan; RX folgt gesammelt im SCAN REPORT");
+
+            - script.execute: prepare_scanner
+          else:
+            - lambda: |-
+                ESP_LOGW("ui_action",
+                         "BUTTON SCAN STARTEN gedrueckt, Scanner ist bereits aktiv");
+                id(scanner_status).publish_state(
+                  "Scanner laeuft bereits - zuerst STOP oder warten"
+                );
+
+  - platform: template
+    name: "RESET CHANGE BASELINE"
+    icon: "mdi:database-refresh"
+    web_server:
+      sorting_group_id: group_scanner
+      sorting_weight: 21
+    on_press:
+      - lambda: |-
+          ESP_LOGI("ui_action",
+                   "BUTTON RESET CHANGE BASELINE gedrueckt -> lokal, kein UART-Write");
+          id(scanner_reset_baseline_requested) = true;
+          id(scanner_status).publish_state(
+            "Change-Baseline wird vor dem naechsten Read geloescht"
+          );
+
+  - platform: template
+    name: "STOP SCANNER"
+    icon: "mdi:stop-circle-outline"
+    web_server:
+      sorting_group_id: group_scanner
+      sorting_weight: 22
+    on_press:
+      - lambda: |-
+          ESP_LOGI("ui_action", "BUTTON STOP SCANNER gedrueckt");
+      - script.stop: prepare_scanner
+      - lambda: |-
+          bool was_running = id(scanner_active) || id(scanner_preparing) || id(scanner_dump_active);
+
+          id(scanner_active) = false;
+          id(scanner_preparing) = false;
+          id(scanner_dump_active) = false;
+          id(scanner_phase) = 0;
+
+          uint8_t trash;
+          while (id(micronova_uart).available()) {
+            id(micronova_uart).read_byte(&trash);
+          }
+
+          // Laufenden Technikerauftrag nicht stoeren: der gibt den UART selbst frei.
+          if (!id(tech_active) && !id(tech_preparing)) {
+            id(micronova_core).enable_loop();
+            id(micronova_core).start_poller();
+          }
+
+          if (was_running) {
+            ESP_LOGI("scanner_io",
+                     "STOP RESULT <- Scanner gestoppt; normale Micronova-Abfrage wieder aktiv");
+            id(scanner_status).publish_state(
+              "STOPPED - normale Micronova-Abfrage wieder aktiv"
+            );
+          } else {
+            ESP_LOGI("scanner_io", "STOP RESULT <- Scanner war bereits aus");
+            id(scanner_status).publish_state("Scanner laeuft nicht");
+          }
+
+
+# ============================================================
+# SCANNER PREPARE SCRIPT
+#
+# Normale Micronova-Abfrage stoppen, laufende Transaktion
+# auslaufen lassen und UART exklusiv an den Scanner geben.
+# ============================================================
+script:
+  # ==========================================================
+  # LASER CHECK / RECOVERY
+  # Ein 0-Byte-Write ist nur ein I2C-ACK-Test auf Adresse 0x29.
+  # ==========================================================
+  - id: laser_check_and_recover
+    mode: restart
+    then:
+      - lambda: |-
+          const auto err = id(laser_i2c).write(0x29, nullptr, 0);
+          const bool present = (err == esphome::i2c::ERROR_OK);
+
+          if (!present) {
+            if (!id(laser_status_initialized) || id(laser_online)) {
+              id(laser_status).publish_state(
+                "OFFLINE - neuer Test in 5 Minuten"
+              );
+            }
+
+            id(laser_status_initialized) = true;
+            id(laser_online) = false;
+
+            if (!id(pellet_distance_raw).is_failed() &&
+                id(pellet_distance_raw).is_in_loop_state()) {
+              id(pellet_distance_raw).disable_loop();
+            }
+            return;
+          }
+
+          // Falls ESPHome den VL53L0X beim Boot ohne Sensor auf FAILED
+          // gesetzt hat, den Component-State zuruecksetzen und Setup
+          // erneut ausfuehren.
+          if (id(pellet_distance_raw).is_failed()) {
+            id(pellet_distance_raw).reset_to_construction_state();
+
+            // 1. call(): setup()
+            id(pellet_distance_raw).call();
+
+            if (id(pellet_distance_raw).is_failed()) {
+              id(laser_online) = false;
+              id(laser_status).publish_state(
+                "GEFUNDEN - Init fehlgeschlagen; Retry 5 min"
+              );
+              id(laser_status_initialized) = true;
+              return;
+            }
+
+            // 2. call(): SETUP -> LOOP
+            id(pellet_distance_raw).call();
+
+            // mark_failed() hatte die Komponente aus der aktiven
+            // loop-Liste genommen. Sauber wieder aktivieren.
+            id(pellet_distance_raw).disable_loop();
+            id(pellet_distance_raw).enable_loop();
+
+          } else if (id(pellet_distance_raw).is_idle()) {
+            // Sensor war vorher online, wurde abgezogen und ist jetzt
+            // wieder da. Hardware neu initialisieren.
+            id(pellet_distance_raw).setup();
+
+            if (id(pellet_distance_raw).is_failed()) {
+              id(laser_online) = false;
+              id(laser_status).publish_state(
+                "GEFUNDEN - Re-Init fehlgeschlagen; Retry 5 min"
+              );
+              id(laser_status_initialized) = true;
+              return;
+            }
+
+            id(pellet_distance_raw).enable_loop();
+          }
+
+          if (!id(laser_status_initialized) || !id(laser_online)) {
+            char status[80];
+            snprintf(status, sizeof(status),
+                     "ONLINE - Auto-Scan alle %d min",
+                     id(laser_interval_minutes));
+            id(laser_status).publish_state(status);
+          }
+
+          id(laser_status_initialized) = true;
+          id(laser_online) = true;
+
+  # ==========================================================
+  # ONLINE: 3 Messungen pro Minute.
+  # Median-Filter publiziert erst nach der 3. Messung.
+  # ==========================================================
+  - id: laser_measure_burst
+    mode: restart
+    then:
+      - lambda: |-
+          const auto err = id(laser_i2c).write(0x29, nullptr, 0);
+
+          if (err != esphome::i2c::ERROR_OK) {
+            id(laser_burst_active) = false;
+
+            if (id(laser_online) || !id(laser_status_initialized)) {
+              id(laser_status).publish_state(
+                "OFFLINE - neuer Test in 5 Minuten"
+              );
+            }
+
+            id(laser_status_initialized) = true;
+            id(laser_online) = false;
+
+            if (!id(pellet_distance_raw).is_failed() &&
+                id(pellet_distance_raw).is_in_loop_state()) {
+              id(pellet_distance_raw).disable_loop();
+            }
+          }
+
+      - if:
+          condition:
+            lambda: |-
+              return id(laser_online) &&
+                     !id(pellet_distance_raw).is_failed();
+          then:
+            # Neuer Burst = alte Werte GARANTIERT verwerfen.
+            - lambda: |-
+                id(laser_sample_count) = 0;
+                id(laser_sample_1) = 0.0f;
+                id(laser_sample_2) = 0.0f;
+                id(laser_sample_3) = 0.0f;
+                id(laser_burst_active) = true;
+
+                // Jeder gestartete Burst (AUTO oder RESCAN) setzt die Uhr neu.
+                id(laser_last_burst_ms) = millis();
+
+                ESP_LOGI("laser_io",
+                         "VL53L0X BURST START <- Standard Range | Signal >=0.25 MCPS | Timing 100ms");
+
+            - component.update: pellet_distance_raw
+            - delay: 2s
+
+            - if:
+                condition:
+                  lambda: |-
+                    return id(laser_online) &&
+                           !id(pellet_distance_raw).is_failed();
+                then:
+                  - component.update: pellet_distance_raw
+                  - delay: 2s
+
+                  - if:
+                      condition:
+                        lambda: |-
+                          return id(laser_online) &&
+                                 !id(pellet_distance_raw).is_failed();
+                      then:
+                        - component.update: pellet_distance_raw
+                        - delay: 1s
+
+                        - lambda: |-
+                            if (id(laser_sample_count) < 3) {
+                              ESP_LOGW("laser_io",
+                                       "VL53L0X BURST UNVOLLSTAENDIG <- nur %d/3 gueltige Messungen",
+                                       id(laser_sample_count));
+                              id(laser_burst_active) = false;
+                              id(laser_status).publish_state(
+                                "ONLINE - Burst unvollstaendig"
+                              );
+                            }
+
+  # ==========================================================
+  # OFEN TAG / UHRZEIT LESEN - SICHERER DIREKTER UART READ
+  #
+  # Der normale Micronova-Poller wird kurz angehalten.
+  # Erst wenn der Treiber wirklich BUS-IDLE meldet, wird dessen loop
+  # deaktiviert und F8/F9/FA direkt gelesen. Danach wird der normale
+  # Micronova-Betrieb sofort wieder aktiviert.
+  # ==========================================================
+  - id: prepare_clock_read
+    mode: single
+    then:
+      - if:
+          condition:
+            lambda: |-
+              return !id(scanner_active) &&
+                     !id(scanner_preparing) &&
+                     !id(scanner_dump_active) &&
+                     !id(clock_read_preparing) &&
+                     !id(clock_read_active) &&
+                     !id(tech_preparing) &&
+                     !id(tech_active);
+          then:
+            - lambda: |-
+                id(clock_read_preparing) = true;
+                id(stove_clock_status).publish_state(
+                  "OFENZEIT WIRD GELESEN..."
+                );
+
+                // Keine neue Polling-Runde starten. Eine eventuell bereits
+                // laufende Transaktion darf sauber fertig werden.
+                id(micronova_core).stop_poller();
+
+            # Warten, bis die laufende Micronova-Runde wirklich fertig ist
+            # (feste 3 s reichten nicht: Antwort auf RAM 0xC5 kam zu spaet).
+            - wait_until:
+                condition:
+                  lambda: 'return id(micronova_core).is_bus_idle();'
+                timeout: 10s
+            - delay: 50ms
+
+            - if:
+                condition:
+                  lambda: |-
+                    return id(micronova_core).is_bus_idle() &&
+                           !id(scanner_active) &&
+                           !id(scanner_preparing) &&
+                           !id(scanner_dump_active) &&
+                           !id(tech_active);
+                then:
+                  - lambda: |-
+                      // Ab hier bekommt die Uhrlesung UART exklusiv.
+                      id(micronova_core).disable_loop();
+
+                      uint8_t trash;
+                      while (id(micronova_uart).available()) {
+                        id(micronova_uart).read_byte(&trash);
+                      }
+
+                      id(clock_read_step) = 0;
+                      id(clock_read_phase) = 0;
+                      id(clock_request_started) = 0;
+                      id(clock_read_preparing) = false;
+                      id(clock_read_active) = true;
+
+                      ESP_LOGI("clock_io",
+                               "CLOCK READ START <- EEPROM 0x20:F8-F9-FA");
+                else:
+                  - lambda: |-
+                      id(clock_read_preparing) = false;
+                      id(clock_read_active) = false;
+                      id(micronova_core).start_poller();
+                      id(stove_clock_status).publish_state(
+                        "BUS BELEGT - Ofenzeit wird spaeter erneut gelesen"
+                      );
+
+  - id: prepare_scanner
+    mode: single
+    then:
+      - lambda: |-
+          id(scanner_preparing) = true;
+          id(scanner_status).publish_state(
+            "Scanner wird vorbereitet..."
+          );
+          id(scanner_progress).publish_state(0);
+
+          id(micronova_core).stop_poller();
+
+      # Warten, bis die laufende Micronova-Runde wirklich fertig ist
+      # (feste 3 s reichten nicht: Antwort auf RAM 0xC5 kam zu spaet).
+      - wait_until:
+          condition:
+            lambda: 'return id(micronova_core).is_bus_idle();'
+          timeout: 10s
+      - delay: 50ms
+
+      - lambda: |-
+          if (!id(micronova_core).is_bus_idle()) {
+            ESP_LOGW("scanner_io", "Micronova-Bus nach 10 s nicht frei - Scan abgebrochen");
+            id(scanner_preparing) = false;
+            id(micronova_core).start_poller();
+            id(scanner_status).publish_state("ABGEBROCHEN - Micronova-Bus nicht frei");
+            return;
+          }
+          id(micronova_core).disable_loop();
+
+          uint8_t trash;
+          while (id(micronova_uart).available()) {
+            id(micronova_uart).read_byte(&trash);
+          }
+
+          id(scanner_index) = id(scanner_scan_start_index);
+          id(scanner_phase) = 0;
+          id(scanner_request_started) = 0;
+
+          id(scanner_valid_count) = 0;
+          id(scanner_timeout_count) = 0;
+          id(scanner_bad_checksum_count) = 0;
+          id(scanner_changed_count) = 0;
+
+          id(scanner_preparing) = false;
+          id(scanner_active) = true;
+
+          const int start = id(scanner_scan_start_index);
+          const int end = id(scanner_scan_end_index);
+          const int total = (end - start) + 1;
+
+          char msg[180];
+
+          if (start == 0 && end == 255) {
+            snprintf(msg, sizeof(msg),
+                     "SCAN LAEUFT: RAM 0x00:00-FF (%d Register)", total);
+          } else if (start == 256 && end == 511) {
+            snprintf(msg, sizeof(msg),
+                     "SCAN LAEUFT: EEPROM 0x20:00-FF (%d Register)", total);
+          } else if (start == 0 && end == 511) {
+            snprintf(msg, sizeof(msg),
+                     "SCAN LAEUFT: RAM + EEPROM (%d Register)", total);
+          } else {
+            uint8_t loc = start < 256 ? 0x00 : 0x20;
+            uint8_t a0 = (uint8_t) (start & 0xFF);
+            uint8_t a1 = (uint8_t) (end & 0xFF);
+            snprintf(msg, sizeof(msg),
+                     "SCAN LAEUFT: 0x%02X:%02X-%02X (%d Register)",
+                     loc, a0, a1, total);
+          }
+
+          id(scanner_status).publish_state(msg);
+
+
+# ============================================================
+# DIRECT ESP32 HARDWARE-UART SCANNER V3
+#
+# WICHTIG:
+# - waehrend des Scans KEINE einzelnen Registerwerte ins Web schicken
+# - Werte intern puffern
+# - erst NACH abgeschlossenem Scan den KOMPLETTEN Bericht ins Log
+# - ESP32 TX-Echo: [location,address] wird vor [checksum,data] verworfen
+# ============================================================
+interval:
+  # Erste Pruefung 10s nach Boot, danach OFFLINE-Retry alle 5min.
+  - interval: 5min
+    startup_delay: 10s
+    then:
+      - lambda: |-
+          char ip_buf[esphome::network::IP_ADDRESS_BUFFER_SIZE] = "0.0.0.0";
+          for (auto &addr : esphome::wifi::global_wifi_component->get_ip_addresses()) {
+            if (addr.is_set() && addr.is_ip4()) {
+              addr.str_to(ip_buf);
+              break;
+            }
+          }
+          const bool wifi_connected =
+            esphome::wifi::global_wifi_component->is_connected();
+          const int rssi =
+            (int) esphome::wifi::global_wifi_component->wifi_rssi();
+          ESP_LOGI("system",
+                   "HEARTBEAT <- uptime=%us | WiFi=%s | IP=%s | RSSI=%d dBm | Laser=%s | Scanner=%s",
+                   (unsigned) (millis() / 1000UL),
+                   wifi_connected ? "CONNECTED" : "DISCONNECTED",
+                   ip_buf,
+                   rssi,
+                   id(laser_online) ? "ONLINE" : "OFFLINE",
+                   (id(scanner_active) || id(scanner_preparing) || id(scanner_dump_active)) ? "ACTIVE" : "IDLE");
+      - script.execute: laser_check_and_recover
+
+  # ----------------------------------------------------------
+  # AUTOMATISCHER LASER-SCHEDULER
+  #
+  # Der Scheduler schaut nur alle 10 Sekunden nach.
+  # Gemessen wird aber ERST, wenn das im Dropdown gewaehlte
+  # volle Intervall (1..15 Minuten) seit dem letzten Burst abgelaufen ist.
+  #
+  # Beispiel:
+  #   Dropdown = 5 -> nur alle 5 Minuten ein 3er-Messburst.
+  #
+  # Scanner/Report hat weiterhin Vorrang.
+  # ----------------------------------------------------------
+  - interval: 10s
+    startup_delay: 10s
+    then:
+      - if:
+          condition:
+            lambda: |-
+              if (!id(laser_online)) return false;
+              if (id(laser_burst_active)) return false;
+              if (id(scanner_active) ||
+                  id(scanner_preparing) ||
+                  id(scanner_dump_active)) {
+                return false;
+              }
+
+              int minutes = id(laser_interval_minutes);
+              if (minutes < 1) minutes = 1;
+              if (minutes > 15) minutes = 15;
+
+              const uint32_t wait_ms =
+                (uint32_t) minutes * 60UL * 1000UL;
+
+              return (uint32_t) (millis() - id(laser_last_burst_ms))
+                     >= wait_ms;
+          then:
+            - lambda: |-
+                ESP_LOGI("laser_io",
+                         "AUTO SCAN <- Intervall %d min erreicht; starte 3er-Burst",
+                         id(laser_interval_minutes));
+            - script.execute: laser_measure_burst
+
+  # ----------------------------------------------------------
+  # OFEN-UHR: NUR EINMAL NACH DEM START LESEN
+  # (Wiederholung alle 30 s nur, solange noch kein Lesen geklappt hat.)
+  # Danach nur noch per Knopf "AKTUELLE OFENZEIT LADEN" bzw. nach
+  # "TAG UND UHRZEIT SPEICHERN". Nur READ, niemals Write.
+  # ----------------------------------------------------------
+  - interval: 30s
+    startup_delay: 5s
+    then:
+      - if:
+          condition:
+            lambda: |-
+              return !id(clock_initial_done) &&
+                     !id(scanner_active) &&
+                     !id(scanner_preparing) &&
+                     !id(scanner_dump_active) &&
+                     !id(clock_read_preparing) &&
+                     !id(clock_read_active) &&
+                     !id(tech_preparing) &&
+                     !id(tech_active);
+          then:
+            - script.execute: prepare_clock_read
+
+  # ----------------------------------------------------------
+  # OFEN-UHR LOKAL WEITERZAEHLEN (kein UART-Zugriff)
+  # ----------------------------------------------------------
+  - interval: 5s
+    then:
+      - lambda: |-
+          if (!id(clock_initial_done)) return;
+          const uint32_t elapsed_min = (uint32_t) (millis() - id(clock_base_ms)) / 60000UL;
+          const int total = id(clock_base_minutes) + (int) elapsed_min;
+          if (total == id(clock_shown_minutes)) return;
+          id(clock_shown_minutes) = total;
+
+          const int day = ((id(clock_base_day) - 1 + total / 1440) % 7) + 1;
+          const int hm = total % 1440;
+          static const char *names[8] = {"?", "Lundi (Montag)", "Mardi (Dienstag)",
+            "Mercredi (Mittwoch)", "Jeudi (Donnerstag)", "Vendredi (Freitag)",
+            "Samedi (Samstag)", "Dimanche (Sonntag)"};
+          char time_text[16];
+          snprintf(time_text, sizeof(time_text), "%02d:%02d", hm / 60, hm % 60);
+          id(stove_weekday_text).publish_state(names[day]);
+          id(stove_clock_text).publish_state(time_text);
+
+  - interval: 20ms
+    then:
+      - lambda: |-
+          // ----------------------------------------------------
+          // OFEN-UHR READ STATE MACHINE
+          // EEPROM READ 0x20:F8/F9/FA
+          // ----------------------------------------------------
+          if (id(clock_read_active)) {
+            // Alle drei Register gelesen -> auswerten und Micronova fortsetzen.
+            if (id(clock_read_step) > 2) {
+              id(clock_read_active) = false;
+              id(clock_read_phase) = 0;
+
+              const int day = id(clock_raw_day);
+              const int raw_hour = id(clock_raw_hour);
+              const int raw_minute = id(clock_raw_minute);
+
+              const int hour =
+                (((raw_hour >> 4) & 0x0F) * 10) +
+                (raw_hour & 0x0F);
+
+              const int minute =
+                (((raw_minute >> 4) & 0x0F) * 10) +
+                (raw_minute & 0x0F);
+
+              const bool hour_bcd_ok =
+                ((raw_hour & 0x0F) <= 9) &&
+                (((raw_hour >> 4) & 0x0F) <= 9) &&
+                (hour >= 0) && (hour <= 23);
+
+              const bool minute_bcd_ok =
+                ((raw_minute & 0x0F) <= 9) &&
+                (((raw_minute >> 4) & 0x0F) <= 9) &&
+                (minute >= 0) && (minute <= 59);
+
+              if (day >= 1 && day <= 7 &&
+                  hour_bcd_ok && minute_bcd_ok) {
+
+                const char *day_name = "?";
+                switch (day) {
+                  case 1: day_name = "Lundi (Montag)"; break;
+                  case 2: day_name = "Mardi (Dienstag)"; break;
+                  case 3: day_name = "Mercredi (Mittwoch)"; break;
+                  case 4: day_name = "Jeudi (Donnerstag)"; break;
+                  case 5: day_name = "Vendredi (Freitag)"; break;
+                  case 6: day_name = "Samedi (Samstag)"; break;
+                  case 7: day_name = "Dimanche (Sonntag)"; break;
+                }
+
+                char time_text[16];
+                snprintf(time_text, sizeof(time_text),
+                         "%02d:%02d", hour, minute);
+
+                id(stove_weekday_text).publish_state(day_name);
+                id(stove_clock_text).publish_state(time_text);
+
+                // Basis fuer das lokale Weiterzaehlen
+                id(clock_base_ms) = millis();
+                id(clock_base_day) = day;
+                id(clock_base_minutes) = hour * 60 + minute;
+                id(clock_shown_minutes) = hour * 60 + minute;
+                id(clock_initial_done) = true;
+
+                char status[128];
+                snprintf(status, sizeof(status),
+                         "GELESEN AUS OFEN - %s %02d:%02d (laeuft lokal weiter)",
+                         day_name, hour, minute);
+                id(stove_clock_status).publish_state(status);
+
+                // Nur auf ausdruecklichen Wunsch die Editierfelder
+                // mit dem aktuellen Ofenwert ueberschreiben.
+                if (id(clock_controls_sync_requested)) {
+                  id(stove_weekday_set).publish_state(day_name);
+                  id(stove_hour_set).publish_state(hour);
+                  id(stove_minute_set).publish_state(minute);
+                  id(clock_controls_sync_requested) = false;
+                }
+
+                ESP_LOGI("clock_io",
+                         "CLOCK RESULT <- F8=0x%02X Tag=%d | F9=0x%02X -> %02d | FA=0x%02X -> %02d",
+                         id(clock_raw_day), day,
+                         raw_hour, hour,
+                         raw_minute, minute);
+
+              } else {
+                char status[128];
+                snprintf(status, sizeof(status),
+                         "CLOCK READ UNGUELTIG: F8=%02X F9=%02X FA=%02X",
+                         id(clock_raw_day),
+                         id(clock_raw_hour),
+                         id(clock_raw_minute));
+                id(stove_clock_status).publish_state(status);
+
+                ESP_LOGW("clock_io", "%s", status);
+              }
+
+              id(micronova_core).enable_loop();
+              id(micronova_core).start_poller();
+              return;
+            }
+
+            const uint8_t location = 0x20;
+            const uint8_t address =
+              (uint8_t) (0xF8 + id(clock_read_step));
+
+            // PHASE 0 - READ senden
+            if (id(clock_read_phase) == 0) {
+              uint8_t trash;
+              while (id(micronova_uart).available()) {
+                id(micronova_uart).read_byte(&trash);
+              }
+
+              uint8_t request[2] = { location, address };
+              id(micronova_uart).write_array(request, 2);
+              id(micronova_uart).flush();
+
+              id(clock_request_started) = millis();
+              id(clock_read_phase) = 1;
+
+              ESP_LOGD("clock_io",
+                       "CLOCK READ TX -> 0x20:%02X", address);
+              return;
+            }
+
+            // PHASE 1 - eigener TX-Echo + Ofenantwort
+            if (id(clock_read_phase) == 1) {
+              bool finished = false;
+
+              if (id(micronova_uart).available() >= 4) {
+                uint8_t echo_location = 0;
+                uint8_t echo_address = 0;
+                uint8_t checksum = 0;
+                uint8_t data = 0;
+
+                id(micronova_uart).read_byte(&echo_location);
+                id(micronova_uart).read_byte(&echo_address);
+                id(micronova_uart).read_byte(&checksum);
+                id(micronova_uart).read_byte(&data);
+
+                const uint8_t expected =
+                  (uint8_t) (((uint16_t) location +
+                              (uint16_t) address +
+                              (uint16_t) data) & 0xFF);
+
+                if (echo_location == location &&
+                    echo_address == address &&
+                    checksum == expected) {
+
+                  if (id(clock_read_step) == 0) {
+                    id(clock_raw_day) = data;
+                  } else if (id(clock_read_step) == 1) {
+                    id(clock_raw_hour) = data;
+                  } else {
+                    id(clock_raw_minute) = data;
+                  }
+
+                  ESP_LOGD("clock_io",
+                           "CLOCK READ RX <- 0x20:%02X = 0x%02X",
+                           address, data);
+
+                  id(clock_read_step)++;
+                  id(clock_read_phase) = 0;
+                  finished = true;
+
+                } else {
+                  ESP_LOGW("clock_io",
+                           "CLOCK READ CHECKSUM/ECHO FEHLER bei 0x20:%02X",
+                           address);
+
+                  id(stove_clock_status).publish_state(
+                    "CLOCK READ FEHLER - Echo/Checksum"
+                  );
+
+                  id(clock_read_active) = false;
+                  id(clock_read_phase) = 0;
+                  id(micronova_core).enable_loop();
+                  id(micronova_core).start_poller();
+                  return;
+                }
+
+                uint8_t trash;
+                while (id(micronova_uart).available()) {
+                  id(micronova_uart).read_byte(&trash);
+                }
+              }
+
+              if (!finished &&
+                  (uint32_t) (millis() - id(clock_request_started)) >= 500) {
+
+                ESP_LOGW("clock_io",
+                         "CLOCK READ TIMEOUT bei 0x20:%02X",
+                         address);
+
+                id(stove_clock_status).publish_state(
+                  "CLOCK READ TIMEOUT"
+                );
+
+                uint8_t trash;
+                while (id(micronova_uart).available()) {
+                  id(micronova_uart).read_byte(&trash);
+                }
+
+                id(clock_read_active) = false;
+                id(clock_read_phase) = 0;
+                id(micronova_core).enable_loop();
+                id(micronova_core).start_poller();
+                return;
+              }
+
+              return;
+            }
+          }
+
+          // Vergleichswerte vom vorherigen Scan.
+          static uint8_t previous_value[512] = {};
+          static bool previous_valid[512] = {};
+
+          // Ergebnis des AKTUELLEN Scans.
+          // status: 0=unbekannt, 1=OK, 2=TIMEOUT, 3=BAD CHECKSUM
+          static uint8_t scan_value[512] = {};
+          static uint8_t scan_status[512] = {};
+          static bool scan_changed[512] = {};
+
+          if (id(scanner_reset_baseline_requested)) {
+            for (int i = 0; i < 512; i++) {
+              previous_valid[i] = false;
+              previous_value[i] = 0;
+            }
+            id(scanner_reset_baseline_requested) = false;
+          }
+
+          // ----------------------------------------------------
+          // SCAN-REPORT ZEILENWEISE UEBERTRAGEN
+          //
+          // V4 schrieb 16/32 Datenzeilen + Header + END in EINEM
+          // einzigen 20-ms-Lambda-Durchlauf. Bei schwachem WLAN/API
+          // konnte der Log-Sendepuffer dadurch Zeilen verschlucken.
+          //
+          // V5 sendet maximal EINE Datenzeile alle 150 ms.
+          // Erst nach END OF SCAN REPORT wird Micronova fortgesetzt.
+          // ----------------------------------------------------
+          if (id(scanner_dump_active)) {
+            const uint32_t now = millis();
+
+            if ((int32_t) (now - id(scanner_dump_next_ms)) < 0) {
+              return;
+            }
+
+            const int end_index = id(scanner_scan_end_index);
+            int base = id(scanner_dump_index);
+
+            if (base <= end_index) {
+              int memory_end = base < 256 ? 255 : 511;
+              int block_end = base + 15;
+
+              if (block_end > end_index) block_end = end_index;
+              if (block_end > memory_end) block_end = memory_end;
+
+              uint8_t location = base < 256 ? 0x00 : 0x20;
+              uint8_t a0 = (uint8_t) (base & 0xFF);
+              uint8_t a1 = (uint8_t) (block_end & 0xFF);
+
+              char line[240];
+              int pos = snprintf(
+                line, sizeof(line),
+                "%s 0x%02X:%02X-%02X |",
+                location == 0x00 ? "RAM   " : "EEPROM",
+                location, a0, a1
+              );
+
+              for (int j = base; j <= block_end; j++) {
+                const uint8_t address = (uint8_t) (j & 0xFF);
+
+                if (pos < 0 || pos >= (int) sizeof(line) - 16) {
+                  break;
+                }
+
+                if (scan_status[j] == 1) {
+                  pos += snprintf(
+                    line + pos, sizeof(line) - pos,
+                    " %02X=%02X%s",
+                    address,
+                    scan_value[j],
+                    scan_changed[j] ? "*" : ""
+                  );
+                } else if (scan_status[j] == 2) {
+                  pos += snprintf(
+                    line + pos, sizeof(line) - pos,
+                    " %02X=TO", address
+                  );
+                } else if (scan_status[j] == 3) {
+                  pos += snprintf(
+                    line + pos, sizeof(line) - pos,
+                    " %02X=CS", address
+                  );
+                } else {
+                  pos += snprintf(
+                    line + pos, sizeof(line) - pos,
+                    " %02X=??", address
+                  );
+                }
+              }
+
+              ESP_LOGI("scanner_dump", "%s", line);
+
+              id(scanner_dump_index) = block_end + 1;
+              id(scanner_dump_next_ms) = now + 150U;
+              return;
+            }
+
+            // Alle Datenzeilen sind sicher einzeln gesendet.
+            ESP_LOGI("scanner_dump", "END OF SCAN REPORT");
+            ESP_LOGI("scanner_dump",
+                     "============================================================");
+
+            id(scanner_dump_active) = false;
+
+            ESP_LOGI("scanner_io",
+                     "SCAN REPORT TX <- komplett; normale Micronova-Abfrage wird fortgesetzt");
+
+            id(micronova_core).enable_loop();
+            id(micronova_core).start_poller();
+
+            const int total =
+              (id(scanner_scan_end_index) - id(scanner_scan_start_index)) + 1;
+
+            // Nur bei 16er Blockscan Startadresse automatisch weiterschalten.
+            if (total <= 16) {
+              int next =
+                ((id(scanner_scan_end_index) & 0xFF) + 1) & 0xFF;
+              id(scanner_start_address).publish_state(next);
+            }
+
+            return;
+          }
+
+          if (!id(scanner_active)) {
+            return;
+          }
+
+          int index = id(scanner_index);
+          const int start_index = id(scanner_scan_start_index);
+          const int end_index = id(scanner_scan_end_index);
+          const int total = (end_index - start_index) + 1;
+
+          // ----------------------------------------------------
+          // SCAN FERTIG -> Bericht vorbereiten.
+          //
+          // Die Datenzeilen werden NICHT mehr alle auf einmal geloggt.
+          // Stattdessen uebernimmt scanner_dump_active oben und sendet
+          // eine Zeile alle 150 ms. Dadurch bleibt der Web/API-Puffer
+          // auch bei 256/512 Registern beherrschbar.
+          // ----------------------------------------------------
+          if (index > end_index) {
+            id(scanner_active) = false;
+            id(scanner_phase) = 0;
+
+            uint8_t trash;
+            while (id(micronova_uart).available()) {
+              id(micronova_uart).read_byte(&trash);
+            }
+
+            id(scanner_progress).publish_state(100);
+
+            // EEPROM-Werte dieses Scans ins Flash-Abbild uebernehmen (techniker.yaml)
+            {
+              bool any_ee = false;
+              for (int i = start_index; i <= end_index; i++) {
+                if (i >= 256 && scan_status[i] == 1) {
+                  id(ee_snapshot)[i - 256] = 0x100 | (uint16_t) scan_value[i];
+                  any_ee = true;
+                }
+              }
+              if (any_ee) {
+                id(ee_snapshot_seq)++;
+                id(tech_snapshot_publish).execute();
+              }
+            }
+
+            char summary[192];
+            snprintf(summary, sizeof(summary),
+                     "FERTIG: OK=%d | geaendert=%d | timeout=%d | checksum=%d",
+                     id(scanner_valid_count),
+                     id(scanner_changed_count),
+                     id(scanner_timeout_count),
+                     id(scanner_bad_checksum_count));
+            id(scanner_status).publish_state(summary);
+
+            ESP_LOGI("scanner_dump",
+                     "============================================================");
+            ESP_LOGI("scanner_dump",
+                     "MICRONOVA READ-ONLY SCAN REPORT");
+            ESP_LOGI("scanner_dump",
+                     "Bereich Index %d..%d | OK=%d CHANGED=%d TIMEOUT=%d CHECKSUM=%d",
+                     start_index, end_index,
+                     id(scanner_valid_count),
+                     id(scanner_changed_count),
+                     id(scanner_timeout_count),
+                     id(scanner_bad_checksum_count));
+            ESP_LOGI("scanner_dump",
+                     "Legende: *=geaendert | TO=Timeout | CS=Checksum-Fehler");
+
+            id(scanner_dump_index) = start_index;
+            id(scanner_dump_next_ms) = millis() + 150U;
+            id(scanner_dump_active) = true;
+
+            ESP_LOGI("scanner_io",
+                     "SCAN REPORT TX -> zeilenweise gestartet | %d Register | 150ms pro 16er-Zeile",
+                     total);
+
+            // Micronova bleibt bis END OF SCAN REPORT pausiert.
+            return;
+          }
+
+          uint8_t location = index < 256 ? 0x00 : 0x20;
+          uint8_t address = (uint8_t) (index & 0xFF);
+
+          // ----------------------------------------------------
+          // PHASE 0 - EINEN READ senden
+          // ----------------------------------------------------
+          if (id(scanner_phase) == 0) {
+            // Ergebnisplatz fuer diese Adresse initialisieren.
+            scan_status[index] = 0;
+            scan_value[index] = 0;
+            scan_changed[index] = false;
+
+            uint8_t trash;
+            while (id(micronova_uart).available()) {
+              id(micronova_uart).read_byte(&trash);
+            }
+
+            uint8_t request[2] = { location, address };
+
+            id(micronova_uart).write_array(request, 2);
+            id(micronova_uart).flush();
+
+            id(scanner_request_started) = millis();
+            id(scanner_phase) = 1;
+            return;
+          }
+
+          // ----------------------------------------------------
+          // PHASE 1 - TX-Echo + echte Ofenantwort empfangen
+          //
+          // RX:
+          //   Byte 0 = Echo location
+          //   Byte 1 = Echo address
+          //   Byte 2 = echte Antwort checksum
+          //   Byte 3 = echte Antwort data
+          // ----------------------------------------------------
+          if (id(scanner_phase) == 1) {
+            bool finished = false;
+
+            if (id(micronova_uart).available() >= 4) {
+              uint8_t echo_location = 0;
+              uint8_t echo_address = 0;
+              uint8_t checksum = 0;
+              uint8_t data = 0;
+
+              id(micronova_uart).read_byte(&echo_location);
+              id(micronova_uart).read_byte(&echo_address);
+              id(micronova_uart).read_byte(&checksum);
+              id(micronova_uart).read_byte(&data);
+
+              const uint8_t expected =
+                (uint8_t) (((uint16_t) location +
+                            (uint16_t) address +
+                            (uint16_t) data) & 0xFF);
+
+              if (echo_location == location &&
+                  echo_address == address &&
+                  checksum == expected) {
+
+                scan_status[index] = 1;
+                scan_value[index] = data;
+
+                bool changed =
+                  previous_valid[index] &&
+                  previous_value[index] != data;
+
+                scan_changed[index] = changed;
+
+                if (changed) {
+                  id(scanner_changed_count)++;
+                }
+
+                previous_value[index] = data;
+                previous_valid[index] = true;
+                id(scanner_valid_count)++;
+
+              } else {
+                scan_status[index] = 3;
+                scan_value[index] = data;
+                id(scanner_bad_checksum_count)++;
+              }
+
+              uint8_t trash;
+              while (id(micronova_uart).available()) {
+                id(micronova_uart).read_byte(&trash);
+              }
+
+              finished = true;
+            }
+
+            if (!finished &&
+                (uint32_t) (millis() - id(scanner_request_started)) >= 500) {
+
+              scan_status[index] = 2;
+              previous_valid[index] = false;
+              id(scanner_timeout_count)++;
+
+              uint8_t trash;
+              while (id(micronova_uart).available()) {
+                id(micronova_uart).read_byte(&trash);
+              }
+
+              finished = true;
+            }
+
+            if (!finished) {
+              return;
+            }
+
+            index++;
+            id(scanner_index) = index;
+            id(scanner_phase) = 0;
+
+            // Web-UI nicht mit 256/512 Einzelupdates fluten.
+            // Fortschritt nur alle 16 Register bzw. am Ende senden.
+            int done = index - start_index;
+            if (done < 0) done = 0;
+            if (done > total) done = total;
+
+            if ((done % 16) == 0 || done == total) {
+              float pct = ((float) done * 100.0f) / (float) total;
+              id(scanner_progress).publish_state(pct);
+            }
+
+            return;
+          }

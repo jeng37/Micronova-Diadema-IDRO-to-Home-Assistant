@@ -1,0 +1,27 @@
+# ============================================================
+# BASE DEVICE FILE (example) - copy to devices/micronova-esp32.yaml
+# and fill in your own values via secrets.yaml.
+# Referenced by micronova-esp32.yaml -> packages: base: !include devices/micronova-esp32.yaml
+# ============================================================
+esphome:
+  name: micronova-esp32
+  friendly_name: Micronova-ESP32
+
+esp32:
+  board: wemos_d1_mini32
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key: !secret micronova_api_key
+
+ota:
+  - platform: esphome
+    password: !secret micronova_ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password

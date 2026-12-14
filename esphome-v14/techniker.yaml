@@ -1,0 +1,918 @@
+# ============================================================
+# TECHNIKERMENUE V8 - LESEN + SCHREIBEN (Package)
+#
+# Einbinden in micronova-esp32.yaml unter "packages:":
+#   techniker: !include techniker.yaml
+#
+# Ablauf eines Auftrags (immer exklusiver UART-Zugriff, wie Scanner/Uhr):
+#   1) normalen Micronova-Poller anhalten, warten bis Bus frei (is_bus_idle)
+#   2) RAM 0x21 (Ofenstatus) lesen (nur zur Info; Schreiben auch im Betrieb)
+#   3) Zielregister lesen (alter Wert)
+#   4) nur SCHREIBEN: Pruefungen, dann Write-Frame [A0 addr val cks]
+#   5) nur SCHREIBEN: 300 ms warten, Register zuruecklesen, vergleichen
+#   6) Poller wieder starten, Ergebnis im Textsensor "Techniker Ergebnis"
+#
+# Auftrag (Text "Tech Auftrag"), danach Button "TECH AUFTRAG AUSFUEHREN":
+#   R;RAM;21;<nonce>               -> RAM-Byte lesen
+#   R;EE;0C;<nonce>                -> EEPROM-Byte lesen
+#   W;EE;0C;<neu>;<erwartet>;<nonce>
+#        neu / erwartet in HEX. "erwartet" = Wert, den die Oberflaeche
+#        zuletzt gelesen und dem Nutzer gezeigt hat.
+#
+# SCHREIBEN wird vom ESP32 SELBST abgelehnt, wenn:
+#   - Schalter "Techniker Schreibfreigabe" AUS ist (geht nach 10 min automatisch aus)
+#   - Ziel nicht EEPROM ist (RAM-Writes 0x80 sind hier gesperrt)
+#   - der aktuelle Wert nicht dem "erwartet"-Wert entspricht
+#   - Scanner oder Uhrlesung aktiv ist
+#
+# Ergebnis "Techniker Ergebnis":
+#   nonce;STATUS;op;bank;addr;alt;neu;zurueckgelesen;ofenstatus;meldung
+#   STATUS = OK | ABGELEHNT | FEHLER | UNSICHER | BUSY
+#   Zahlen dezimal, addr hex, -1 = nicht gelesen.
+# ============================================================
+
+# Systeminfo (SYSTEM STATUS LOG): Hilfsfunktionen + CPU-Laufzeitstatistik
+esphome:
+  includes:
+    - techniker_sysinfo.h
+
+esp32:
+  framework:
+    sdkconfig_options:
+      CONFIG_FREERTOS_USE_TRACE_FACILITY: y
+      CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS: y
+
+globals:
+  - id: sysinfo_seq
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
+  - id: tech_preparing
+    type: bool
+    restore_value: no
+    initial_value: "false"
+  - id: tech_active
+    type: bool
+    restore_value: no
+    initial_value: "false"
+  - id: tech_cmd_ok
+    type: bool
+    restore_value: no
+    initial_value: "false"
+  # 1 = lesen, 2 = schreiben
+  - id: tech_op
+    type: int
+    restore_value: no
+    initial_value: "0"
+  # 0 = RAM (0x00), 1 = EEPROM (0x20)
+  - id: tech_bank
+    type: int
+    restore_value: no
+    initial_value: "0"
+  - id: tech_addr
+    type: int
+    restore_value: no
+    initial_value: "0"
+  - id: tech_value
+    type: int
+    restore_value: no
+    initial_value: "-1"
+  - id: tech_expected
+    type: int
+    restore_value: no
+    initial_value: "-1"
+  - id: tech_old
+    type: int
+    restore_value: no
+    initial_value: "-1"
+  - id: tech_rb
+    type: int
+    restore_value: no
+    initial_value: "-1"
+  - id: tech_state_val
+    type: int
+    restore_value: no
+    initial_value: "-1"
+  # 0 Status lesen, 1 Ziel lesen, 2 schreiben, 3 warten, 4 zuruecklesen
+  - id: tech_step
+    type: int
+    restore_value: no
+    initial_value: "0"
+  # 0 = senden, 1 = auf Antwort warten
+  - id: tech_phase
+    type: int
+    restore_value: no
+    initial_value: "0"
+  - id: tech_retry
+    type: int
+    restore_value: no
+    initial_value: "0"
+  - id: tech_started
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+  # Ergebnis der Write-Antwort: 0 ok, 1 timeout, 2 falsche Antwort
+  - id: tech_write_reply
+    type: int
+    restore_value: no
+    initial_value: "0"
+  - id: tech_nonce
+    type: std::string
+    restore_value: no
+    initial_value: '""'
+  # EEPROM-Abbild im Flash des ESP32 (bleibt nach Neustart erhalten).
+  # Bit 8 = gueltig, Bit 0-7 = Wert. Wird bei jedem Scan / Lesen / Schreiben aktualisiert.
+  - id: ee_snapshot
+    type: std::array<uint16_t, 256>
+    restore_value: yes
+  - id: ee_snapshot_seq
+    type: uint32_t
+    restore_value: yes
+    initial_value: '0'
+  # Zuletzt an HA gesendeter Stand (Datei Diadema_AKTUELL_EEPROM)
+  - id: ee_sent_seq
+    type: uint32_t
+    restore_value: yes
+    initial_value: '0'
+  # ORIGINAL-Backup (Spiegel der HA-Datei Diadema_ORIGINAL_EEPROM, nie ueberschrieben)
+  - id: ee_original
+    type: std::array<uint16_t, 256>
+    restore_value: yes
+
+
+text:
+  - platform: template
+    name: "Tech Auftrag"
+    id: tech_command
+    optimistic: true
+    mode: text
+    min_length: 0
+    max_length: 40
+    initial_value: ""
+    restore_value: false
+    icon: "mdi:console"
+    web_server:
+      sorting_group_id: group_tech_intern
+      sorting_weight: 60
+
+
+text_sensor:
+  - platform: template
+    name: "Sys Info 1"
+    id: sysinfo_1
+    update_interval: never
+    icon: "mdi:information-outline"
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_tech_intern
+      sorting_weight: 90
+  - platform: template
+    name: "Sys Info 2"
+    id: sysinfo_2
+    update_interval: never
+    icon: "mdi:information-outline"
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_tech_intern
+      sorting_weight: 91
+  - platform: template
+    name: "Sys Info 3"
+    id: sysinfo_3
+    update_interval: never
+    icon: "mdi:information-outline"
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_tech_intern
+      sorting_weight: 92
+  - platform: template
+    name: "Sys Info 4"
+    id: sysinfo_4
+    update_interval: never
+    icon: "mdi:information-outline"
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_tech_intern
+      sorting_weight: 93
+  - platform: template
+    name: "Sys Info 5"
+    id: sysinfo_5
+    update_interval: never
+    icon: "mdi:information-outline"
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_tech_intern
+      sorting_weight: 94
+  - platform: template
+    name: "Sys Info 6"
+    id: sysinfo_6
+    update_interval: never
+    icon: "mdi:information-outline"
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_tech_intern
+      sorting_weight: 95
+  - platform: template
+    name: "Sys Info 7"
+    id: sysinfo_7
+    update_interval: never
+    icon: "mdi:information-outline"
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_tech_intern
+      sorting_weight: 96
+  # ---- Backups aus Home Assistant (micronova_backup_ha.yaml) beim Start einlesen ----
+  - platform: homeassistant
+    id: ha_backup_original
+    entity_id: sensor.micronova_backup_original
+    attribute: hex
+    internal: true
+    on_value:
+      then:
+        - lambda: |-
+            // HA-Original ist die Referenz: Spiegel im ESP32 immer danach ausrichten.
+            if (x.size() != 512) return;
+            for (int i = 0; i < 256; i++) {
+              int v = (int) strtol(x.substr(i * 2, 2).c_str(), nullptr, 16);
+              id(ee_original)[i] = 0x100 | (uint16_t) (v & 0xFF);
+            }
+            ESP_LOGI("tech_io", "ORIGINAL-Backup aus Home Assistant geladen");
+        - script.execute: tech_original_publish
+
+  - platform: homeassistant
+    id: ha_backup_aktuell
+    entity_id: sensor.micronova_backup_aktuell
+    attribute: hex
+    internal: true
+    on_value:
+      then:
+        - lambda: |-
+            // Nur LUECKEN fuellen (z.B. neuer ESP32): eigene, neuere Werte bleiben.
+            if (x.size() != 512) return;
+            int filled = 0;
+            for (int i = 0; i < 256; i++) {
+              if (id(ee_snapshot)[i] & 0x100) continue;
+              int v = (int) strtol(x.substr(i * 2, 2).c_str(), nullptr, 16);
+              id(ee_snapshot)[i] = 0x100 | (uint16_t) (v & 0xFF);
+              filled++;
+            }
+            if (filled > 0) {
+              id(ee_snapshot_seq)++;
+              id(ee_sent_seq) = id(ee_snapshot_seq);   // stammt aus HA, nicht zurueckschicken
+              ESP_LOGI("tech_io", "AKTUELL-Backup aus Home Assistant: %d Werte uebernommen", filled);
+              id(tech_snapshot_publish).execute();
+            }
+
+  - platform: template
+    name: "Tech OR 00-3F"
+    id: tech_or_0
+    update_interval: never
+    icon: "mdi:shield-lock"
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_tech_intern
+      sorting_weight: 80
+  - platform: template
+    name: "Tech OR 40-7F"
+    id: tech_or_1
+    update_interval: never
+    icon: "mdi:shield-lock"
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_tech_intern
+      sorting_weight: 81
+  - platform: template
+    name: "Tech OR 80-BF"
+    id: tech_or_2
+    update_interval: never
+    icon: "mdi:shield-lock"
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_tech_intern
+      sorting_weight: 82
+  - platform: template
+    name: "Tech OR C0-FF"
+    id: tech_or_3
+    update_interval: never
+    icon: "mdi:shield-lock"
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_tech_intern
+      sorting_weight: 83
+  - platform: template
+    name: "Tech EE 00-3F"
+    id: tech_ee_0
+    update_interval: never
+    icon: "mdi:memory"
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_tech_intern
+      sorting_weight: 70
+  - platform: template
+    name: "Tech EE 40-7F"
+    id: tech_ee_1
+    update_interval: never
+    icon: "mdi:memory"
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_tech_intern
+      sorting_weight: 71
+  - platform: template
+    name: "Tech EE 80-BF"
+    id: tech_ee_2
+    update_interval: never
+    icon: "mdi:memory"
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_tech_intern
+      sorting_weight: 72
+  - platform: template
+    name: "Tech EE C0-FF"
+    id: tech_ee_3
+    update_interval: never
+    icon: "mdi:memory"
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_tech_intern
+      sorting_weight: 73
+  - platform: template
+    name: "Techniker Ergebnis"
+    id: tech_result
+    update_interval: never
+    icon: "mdi:clipboard-check-outline"
+    web_server:
+      sorting_group_id: group_tech_intern
+      sorting_weight: 62
+
+
+switch:
+  - platform: template
+    name: "Techniker Schreibfreigabe"
+    id: tech_write_enable
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    icon: "mdi:lock-open-alert-outline"
+    turn_on_action:
+      - lambda: |-
+          ESP_LOGW("tech_io", "SCHREIBFREIGABE EIN (automatisch AUS nach 10 min)");
+      - script.execute: tech_write_enable_timeout
+    turn_off_action:
+      - script.stop: tech_write_enable_timeout
+      - lambda: |-
+          ESP_LOGI("tech_io", "SCHREIBFREIGABE AUS");
+    web_server:
+      sorting_group_id: group_tech_intern
+      sorting_weight: 59
+
+
+button:
+  - platform: template
+    name: "TECH AUFTRAG AUSFUEHREN"
+    id: tech_execute
+    icon: "mdi:play-circle-outline"
+    web_server:
+      sorting_group_id: group_tech_intern
+      sorting_weight: 61
+    on_press:
+      - lambda: |-
+          id(tech_cmd_ok) = false;
+
+          auto reject = [&](const char *status, const char *nonce, const char *msg) {
+            char buf[200];
+            snprintf(buf, sizeof(buf), "%s;%s;-;-;--;-1;-1;-1;-1;%s", nonce, status, msg);
+            id(tech_result).publish_state(buf);
+            ESP_LOGW("tech_io", "AUFTRAG %s: %s", status, msg);
+          };
+
+          // Auftrag in Felder zerlegen.
+          const std::string cmd = id(tech_command).state;
+          std::vector<std::string> f;
+          {
+            std::string cur;
+            for (char c : cmd) {
+              if (c == ';') { f.push_back(cur); cur.clear(); }
+              else if (c != ' ' && c != '\r' && c != '\n') cur += c;
+            }
+            f.push_back(cur);
+          }
+
+          // Nonce = letztes Feld, nur [A-Za-z0-9], max 12 Zeichen.
+          std::string nonce;
+          for (char c : f.back()) {
+            if (isalnum((unsigned char) c) && nonce.size() < 12) nonce += c;
+          }
+          if (nonce.empty()) nonce = "x";
+
+          if (id(tech_preparing) || id(tech_active)) {
+            reject("BUSY", nonce.c_str(), "Technikerauftrag laeuft bereits");
+            return;
+          }
+          if (id(scanner_active) || id(scanner_preparing) || id(scanner_dump_active)) {
+            reject("BUSY", nonce.c_str(), "Registerscan laeuft (ca. 1 min) - danach erneut");
+            return;
+          }
+          // Eine laufende Uhrlesung (alle 30 s, ca. 1-3 s) wird in tech_prepare abgewartet.
+
+          auto parse_hex = [](const std::string &s, int &out) -> bool {
+            if (s.empty() || s.size() > 2) return false;
+            int v = 0;
+            for (char c : s) {
+              v <<= 4;
+              if (c >= '0' && c <= '9') v |= c - '0';
+              else if (c >= 'a' && c <= 'f') v |= c - 'a' + 10;
+              else if (c >= 'A' && c <= 'F') v |= c - 'A' + 10;
+              else return false;
+            }
+            out = v;
+            return true;
+          };
+
+          // Backup nach Home Assistant: B;ORIGINAL;nonce  bzw.  B;AKTUELL;nonce
+          if (f.size() == 3 && f[0] == "B") {
+            int valid = 0;
+            for (int i = 0; i < 256; i++) if (id(ee_snapshot)[i] & 0x100) valid++;
+            if (valid != 256) {
+              reject("ABGELEHNT", nonce.c_str(), "EEPROM-Abbild unvollstaendig - zuerst Werte aktualisieren");
+              return;
+            }
+            char buf[160];
+            if (f[1] == "ORIGINAL") {
+              bool have = false;
+              for (int i = 0; i < 256; i++) if (id(ee_original)[i] & 0x100) { have = true; break; }
+              if (have) {
+                reject("ABGELEHNT", nonce.c_str(), "ORIGINAL existiert bereits und wird nie ueberschrieben");
+                return;
+              }
+              for (int i = 0; i < 256; i++) id(ee_original)[i] = id(ee_snapshot)[i];
+              id(ha_backup_send)->execute(std::string("original"));
+              id(tech_original_publish).execute();
+              snprintf(buf, sizeof(buf), "%s;OK;B;EE;--;-1;-1;-1;-1;ORIGINAL an Home Assistant gesendet", nonce.c_str());
+            } else if (f[1] == "AKTUELL") {
+              id(ha_backup_send)->execute(std::string("aktuell"));
+              id(ee_sent_seq) = id(ee_snapshot_seq);
+              snprintf(buf, sizeof(buf), "%s;OK;B;EE;--;-1;-1;-1;-1;AKTUELL an Home Assistant gesendet", nonce.c_str());
+            } else {
+              reject("ABGELEHNT", nonce.c_str(), "Backup-Art unbekannt");
+              return;
+            }
+            id(tech_result).publish_state(buf);
+            return;
+          }
+
+          const bool is_read = f.size() == 4 && f[0] == "R";
+          const bool is_write = f.size() == 6 && f[0] == "W";
+          if (!is_read && !is_write) {
+            reject("ABGELEHNT", nonce.c_str(), "Auftragsformat ungueltig");
+            return;
+          }
+
+          int bank = -1;
+          if (f[1] == "RAM") bank = 0;
+          else if (f[1] == "EE") bank = 1;
+          int addr = 0, value = -1, expected = -1;
+          if (bank < 0 || !parse_hex(f[2], addr)) {
+            reject("ABGELEHNT", nonce.c_str(), "Bank/Adresse ungueltig");
+            return;
+          }
+
+          if (is_write) {
+            if (bank != 1) {
+              reject("ABGELEHNT", nonce.c_str(), "RAM-Schreiben ist gesperrt; nur EEPROM");
+              return;
+            }
+            if (!parse_hex(f[3], value) || !parse_hex(f[4], expected)) {
+              reject("ABGELEHNT", nonce.c_str(), "Wert/Erwartet ungueltig");
+              return;
+            }
+            if (!id(tech_write_enable).state) {
+              reject("ABGELEHNT", nonce.c_str(), "Schreibfreigabe ist AUS");
+              return;
+            }
+          }
+
+          id(tech_op) = is_write ? 2 : 1;
+          id(tech_bank) = bank;
+          id(tech_addr) = addr;
+          id(tech_value) = value;
+          id(tech_expected) = expected;
+          id(tech_old) = -1;
+          id(tech_rb) = -1;
+          id(tech_state_val) = -1;
+          id(tech_nonce) = nonce;
+          id(tech_cmd_ok) = true;
+
+          ESP_LOGI("tech_io", "AUFTRAG %s %s:%02X wert=%d erwartet=%d nonce=%s",
+                   is_write ? "SCHREIBEN" : "LESEN", bank ? "EEPROM" : "RAM",
+                   addr, value, expected, nonce.c_str());
+
+          char buf[160];
+          snprintf(buf, sizeof(buf), "%s;LAEUFT;%s;%s;%02X;-1;%d;-1;-1;Poller wird angehalten",
+                   nonce.c_str(), is_write ? "W" : "R", bank ? "EE" : "RAM", addr, value);
+          id(tech_result).publish_state(buf);
+      - if:
+          condition:
+            lambda: 'return id(tech_cmd_ok);'
+          then:
+            - script.execute: tech_prepare
+
+
+script:
+  # EEPROM-Abbild in 4 Textsensoren veroeffentlichen: "seq;HEX" (-- = unbekannt)
+  - id: tech_snapshot_publish
+    mode: queued
+    then:
+      - lambda: |-
+          static const char HEXD[] = "0123456789ABCDEF";
+          text_sensor::TextSensor *ts[4] = { id(tech_ee_0), id(tech_ee_1), id(tech_ee_2), id(tech_ee_3) };
+          for (int part = 0; part < 4; part++) {
+            std::string s = std::to_string((unsigned long) id(ee_snapshot_seq)) + ";";
+            s.reserve(150);
+            for (int i = part * 64; i < part * 64 + 64; i++) {
+              const uint16_t v = id(ee_snapshot)[i];
+              if (v & 0x100) { s += HEXD[(v >> 4) & 0xF]; s += HEXD[v & 0xF]; }
+              else s += "--";
+            }
+            ts[part]->publish_state(s);
+          }
+      - script.execute: ha_backup_auto
+
+  - id: tech_original_publish
+    mode: queued
+    then:
+      - lambda: |-
+          static const char HEXD[] = "0123456789ABCDEF";
+          text_sensor::TextSensor *ts[4] = { id(tech_or_0), id(tech_or_1), id(tech_or_2), id(tech_or_3) };
+          for (int part = 0; part < 4; part++) {
+            std::string s = "0;";
+            for (int i = part * 64; i < part * 64 + 64; i++) {
+              const uint16_t v = id(ee_original)[i];
+              if (v & 0x100) { s += HEXD[(v >> 4) & 0xF]; s += HEXD[v & 0xF]; }
+              else s += "--";
+            }
+            ts[part]->publish_state(s);
+          }
+
+  # Datei in Home Assistant schreiben (shell_command aus micronova_backup_ha.yaml)
+  - id: ha_backup_send
+    mode: queued
+    parameters:
+      art: string
+    then:
+      - homeassistant.action:
+          action: shell_command.micronova_backup_speichern
+          data:
+            art: !lambda 'return art;'
+            inhalt: !lambda |-
+              static const char HEXD[] = "0123456789ABCDEF";
+              std::string h;
+              h.reserve(512);
+              const auto &src = (art == "original") ? id(ee_original) : id(ee_snapshot);
+              for (int i = 0; i < 256; i++) { h += HEXD[(src[i] >> 4) & 0xF]; h += HEXD[src[i] & 0xF]; }
+              return h;
+      - lambda: |-
+          ESP_LOGI("tech_io", "Backup '%s' an Home Assistant gesendet", art.c_str());
+      - delay: 5s
+      - homeassistant.action:
+          action: homeassistant.update_entity
+          data:
+            entity_id: sensor.micronova_backup_original, sensor.micronova_backup_aktuell
+
+  # Nach Aenderungen automatisch AKTUELL in HA sichern (gesammelt, 20 s Ruhe)
+  - id: ha_backup_auto
+    mode: restart
+    then:
+      - delay: 20s
+      - if:
+          condition:
+            lambda: |-
+              if (id(ee_snapshot_seq) == id(ee_sent_seq)) return false;
+              for (int i = 0; i < 256; i++) if (!(id(ee_snapshot)[i] & 0x100)) return false;
+              return true;
+          then:
+            - lambda: 'id(ee_sent_seq) = id(ee_snapshot_seq);'
+            - script.execute:
+                id: ha_backup_send
+                art: "aktuell"
+
+  # SYSTEM STATUS LOG: alle Daten sammeln und in "Sys Info 1..7" veroeffentlichen
+  - id: sysinfo_publish
+    mode: queued
+    then:
+      - lambda: |-
+          id(sysinfo_seq)++;
+          {
+            char buf[240];
+            snprintf(buf, sizeof(buf),
+                     "SYSTEM #%u\nGeraet: %s\nESPHome: %s\nLaufzeit: %s\nLetzter Neustart: %s\nHome Assistant API: %s",
+                     (unsigned) id(sysinfo_seq), App.get_name().c_str(), ESPHOME_VERSION,
+                     mn_sys::fmt_uptime(millis() / 1000UL).c_str(), mn_sys::reset_reason_text(),
+                     esphome::api::global_api_server->is_connected() ? "verbunden" : "NICHT verbunden");
+            id(sysinfo_1).publish_state(mn_sys::clip(buf));
+          }
+          id(sysinfo_2).publish_state(mn_sys::section_cpu());
+          id(sysinfo_3).publish_state(mn_sys::section_ram());
+          id(sysinfo_4).publish_state(mn_sys::section_flash());
+          id(sysinfo_5).publish_state(mn_sys::section_wifi());
+          id(sysinfo_6).publish_state(mn_sys::section_net());
+          {
+            int ee = 0, orig = 0;
+            for (int i = 0; i < 256; i++) {
+              if (id(ee_snapshot)[i] & 0x100) ee++;
+              if (id(ee_original)[i] & 0x100) orig++;
+            }
+            char buf[240];
+            snprintf(buf, sizeof(buf),
+                     "OFEN / MODULE\nOfenstatus: %s\nMicronova: UART 1200 8N2, TX=GPIO22, RX=GPIO26\nScanner: %s\nLaser: %s\nEEPROM-Abbild: %d/256\nORIGINAL-Backup: %s",
+                     id(stove_status_live).has_state() ? id(stove_status_live).state.c_str() : "-",
+                     (id(scanner_active) || id(scanner_preparing) || id(scanner_dump_active)) ? "AKTIV" : "bereit",
+                     id(laser_online) ? "ONLINE" : "OFFLINE", ee, orig == 256 ? "vorhanden" : "fehlt");
+            id(sysinfo_7).publish_state(mn_sys::clip(buf));
+          }
+
+  - id: tech_write_enable_timeout
+    mode: restart
+    then:
+      - delay: 10min
+      - switch.turn_off: tech_write_enable
+
+  - id: tech_prepare
+    mode: single
+    then:
+      - lambda: |-
+          // Ab hier startet keine neue Uhrlesung mehr (deren Bedingung prueft tech_preparing).
+          id(tech_preparing) = true;
+      # Eine gerade laufende Uhrlesung zu Ende laufen lassen.
+      - wait_until:
+          condition:
+            lambda: 'return !id(clock_read_preparing) && !id(clock_read_active);'
+          timeout: 20s
+      - lambda: |-
+          id(micronova_core).stop_poller();
+      # Warten, bis die laufende Micronova-Runde wirklich fertig ist
+      # (feste 3 s reichten nicht: Antwort auf RAM 0xC5 kam zu spaet).
+      - wait_until:
+          condition:
+            lambda: 'return id(micronova_core).is_bus_idle();'
+          timeout: 10s
+      - delay: 50ms
+      - lambda: |-
+          if (!id(micronova_core).is_bus_idle() || id(clock_read_preparing) || id(clock_read_active)) {
+            ESP_LOGW("tech_io", "Bus nicht frei: bus_idle=%s uhr_prep=%s uhr_aktiv=%s",
+                     id(micronova_core).is_bus_idle() ? "ja" : "nein",
+                     id(clock_read_preparing) ? "ja" : "nein", id(clock_read_active) ? "ja" : "nein");
+            id(tech_preparing) = false;
+            id(micronova_core).start_poller();
+            char buf[160];
+            snprintf(buf, sizeof(buf), "%s;BUSY;-;-;--;-1;-1;-1;-1;Micronova-Bus nach 10 s nicht frei",
+                     id(tech_nonce).c_str());
+            id(tech_result).publish_state(buf);
+            return;
+          }
+          if (id(scanner_active) || id(scanner_preparing) || id(scanner_dump_active) ||
+              id(clock_read_preparing) || id(clock_read_active)) {
+            id(tech_preparing) = false;
+            id(micronova_core).start_poller();
+            char buf[160];
+            snprintf(buf, sizeof(buf), "%s;BUSY;-;-;--;-1;-1;-1;-1;Scanner/Uhr wurde inzwischen gestartet",
+                     id(tech_nonce).c_str());
+            id(tech_result).publish_state(buf);
+            return;
+          }
+
+          id(micronova_core).disable_loop();
+          uint8_t trash;
+          while (id(micronova_uart).available()) id(micronova_uart).read_byte(&trash);
+
+          id(tech_step) = 0;
+          id(tech_phase) = 0;
+          id(tech_retry) = 0;
+          id(tech_write_reply) = 0;
+          id(tech_preparing) = false;
+          id(tech_active) = true;
+
+
+interval:
+  # CPU-Auslastung messen (fuer Mittelwerte)
+  - interval: 5s
+    then:
+      - lambda: 'mn_sys::sample();'
+
+  - interval: 5min
+    startup_delay: 20s
+    then:
+      - script.execute: tech_snapshot_publish
+      - script.execute: tech_original_publish
+
+  - interval: 20ms
+    then:
+      - lambda: |-
+          if (!id(tech_active)) return;
+
+          auto *uart = id(micronova_uart);
+          const uint8_t loc = id(tech_bank) == 1 ? 0x20 : 0x00;
+          const uint8_t addr = (uint8_t) id(tech_addr);
+
+          auto flush_rx = [&]() {
+            uint8_t t;
+            while (uart->available()) uart->read_byte(&t);
+          };
+
+          auto finish = [&](const char *status, const char *msg) {
+            char buf[220];
+            snprintf(buf, sizeof(buf), "%s;%s;%s;%s;%02X;%d;%d;%d;%d;%s",
+                     id(tech_nonce).c_str(), status,
+                     id(tech_op) == 2 ? "W" : "R",
+                     id(tech_bank) == 1 ? "EE" : "RAM",
+                     (unsigned) addr, id(tech_old), id(tech_value),
+                     id(tech_rb), id(tech_state_val), msg);
+            if (strcmp(status, "OK") == 0) ESP_LOGI("tech_io", "ERGEBNIS <- %s", buf);
+            else ESP_LOGW("tech_io", "ERGEBNIS <- %s", buf);
+
+            // EEPROM-Abbild im Flash aktualisieren (gelesener/geschriebener Wert)
+            if (id(tech_bank) == 1 && id(tech_rb) >= 0 && id(tech_rb) <= 255 &&
+                (strcmp(status, "OK") == 0 || strcmp(status, "FEHLER") == 0)) {
+              id(ee_snapshot)[addr] = 0x100 | (uint16_t) id(tech_rb);
+              id(ee_snapshot_seq)++;
+              id(tech_snapshot_publish).execute();
+            } else if (id(tech_bank) == 1 && id(tech_old) >= 0 && id(tech_op) == 1) {
+              id(ee_snapshot)[addr] = 0x100 | (uint16_t) id(tech_old);
+              id(ee_snapshot_seq)++;
+              id(tech_snapshot_publish).execute();
+            }
+
+            flush_rx();
+            id(tech_active) = false;
+            id(tech_phase) = 0;
+            id(micronova_core).enable_loop();
+            id(micronova_core).start_poller();
+            id(tech_result).publish_state(buf);
+          };
+
+          // Ein READ: 0 = laeuft, 1 = ok, -1 = timeout, -2 = Echo/Checksumme falsch
+          auto do_read = [&](uint8_t l, uint8_t a, int &out) -> int {
+            if (id(tech_phase) == 0) {
+              flush_rx();
+              uint8_t req[2] = { l, a };
+              uart->write_array(req, 2);
+              uart->flush();
+              id(tech_started) = millis();
+              id(tech_phase) = 1;
+              return 0;
+            }
+            if (uart->available() >= 4) {
+              uint8_t el = 0, ea = 0, cks = 0, data = 0;
+              uart->read_byte(&el);
+              uart->read_byte(&ea);
+              uart->read_byte(&cks);
+              uart->read_byte(&data);
+              flush_rx();
+              id(tech_phase) = 0;
+              const uint8_t exp = (uint8_t) (((uint16_t) l + a + data) & 0xFF);
+              if (el == l && ea == a && cks == exp) {
+                out = data;
+                return 1;
+              }
+              ESP_LOGW("tech_io", "READ %02X:%02X Echo/Checksumme falsch [%02X %02X %02X %02X]",
+                       l, a, el, ea, cks, data);
+              return -2;
+            }
+            if ((uint32_t) (millis() - id(tech_started)) >= 500) {
+              flush_rx();
+              id(tech_phase) = 0;
+              return -1;
+            }
+            return 0;
+          };
+
+          // Lesefehler: bis zu 2 Wiederholungen.
+          auto read_failed = [&](const char *what) {
+            if (id(tech_retry) < 2) {
+              id(tech_retry)++;
+              return;
+            }
+            char msg[96];
+            snprintf(msg, sizeof(msg), "%s nicht lesbar (Timeout/Checksumme)", what);
+            finish("FEHLER", msg);
+          };
+
+          switch (id(tech_step)) {
+            // ---------------- Ofenstatus RAM 0x21 ----------------
+            case 0: {
+              int r = do_read(0x00, 0x21, id(tech_state_val));
+              if (r == 0) return;
+              if (r < 0) { read_failed("Ofenstatus RAM 0x21"); return; }
+              id(tech_retry) = 0;
+              // Schreiben ist - wie am Originaldisplay - auch im Betrieb erlaubt.
+              if (id(tech_op) == 2 && id(tech_state_val) != 0) {
+                ESP_LOGW("tech_io", "WRITE im Betrieb (RAM 0x21=%d)", id(tech_state_val));
+              }
+              id(tech_step) = 1;
+              return;
+            }
+
+            // ---------------- Zielregister lesen ----------------
+            case 1: {
+              int r = do_read(loc, addr, id(tech_old));
+              if (r == 0) return;
+              if (r < 0) { read_failed("Zielregister"); return; }
+              id(tech_retry) = 0;
+
+              if (id(tech_op) == 1) {
+                id(tech_rb) = id(tech_old);
+                finish("OK", "gelesen");
+                return;
+              }
+              if (!id(tech_write_enable).state) {
+                finish("ABGELEHNT", "Schreibfreigabe inzwischen AUS");
+                return;
+              }
+              if (id(tech_old) != id(tech_expected)) {
+                finish("ABGELEHNT", "Aktueller Wert weicht vom erwarteten ab - neu lesen");
+                return;
+              }
+              if (id(tech_old) == id(tech_value)) {
+                id(tech_rb) = id(tech_old);
+                finish("OK", "Wert bereits gesetzt - kein Write noetig");
+                return;
+              }
+              id(tech_step) = 2;
+              return;
+            }
+
+            // ---------------- EEPROM schreiben ----------------
+            case 2: {
+              const uint8_t wl = 0xA0;
+              const uint8_t val = (uint8_t) id(tech_value);
+              const uint8_t cks = (uint8_t) (((uint16_t) wl + addr + val) & 0xFF);
+
+              if (id(tech_phase) == 0) {
+                flush_rx();
+                uint8_t frame[4] = { wl, addr, val, cks };
+                uart->write_array(frame, 4);
+                uart->flush();
+                ESP_LOGW("tech_io", "TX WRITE -> [%02X %02X %02X %02X] (alt=%d)",
+                         wl, addr, val, cks, id(tech_old));
+                id(tech_started) = millis();
+                id(tech_phase) = 1;
+                return;
+              }
+
+              // Echo (4) + Antwort [checksum, data] (2)
+              if (uart->available() >= 6) {
+                uint8_t b[6] = {0, 0, 0, 0, 0, 0};
+                for (int i = 0; i < 6; i++) uart->read_byte(&b[i]);
+                flush_rx();
+                const bool echo_ok = b[0] == wl && b[1] == addr && b[2] == val && b[3] == cks;
+                const uint8_t rexp = (uint8_t) (((uint16_t) wl + addr + b[5]) & 0xFF);
+                const bool reply_ok = b[4] == rexp && b[5] == val;
+                id(tech_write_reply) = (echo_ok && reply_ok) ? 0 : 2;
+                ESP_LOGI("tech_io", "RX WRITE <- [%02X %02X %02X %02X | %02X %02X] echo=%s antwort=%s",
+                         b[0], b[1], b[2], b[3], b[4], b[5],
+                         echo_ok ? "ok" : "FALSCH", reply_ok ? "ok" : "FALSCH");
+              } else if ((uint32_t) (millis() - id(tech_started)) >= 500) {
+                id(tech_write_reply) = 1;
+                ESP_LOGW("tech_io", "WRITE Antwort-Timeout; pruefe per Zuruecklesen");
+                flush_rx();
+              } else {
+                return;
+              }
+
+              // Egal wie die Antwort aussah: die Wahrheit liefert das Zuruecklesen.
+              id(tech_phase) = 0;
+              id(tech_started) = millis();
+              id(tech_step) = 3;
+              return;
+            }
+
+            // ---------------- kurz warten ----------------
+            case 3: {
+              if ((uint32_t) (millis() - id(tech_started)) < 300) return;
+              id(tech_retry) = 0;
+              id(tech_step) = 4;
+              return;
+            }
+
+            // ---------------- zuruecklesen ----------------
+            case 4: {
+              int r = do_read(0x20, addr, id(tech_rb));
+              if (r == 0) return;
+              if (r < 0) {
+                if (id(tech_retry) < 2) { id(tech_retry)++; return; }
+                finish("UNSICHER", "Write gesendet, Zuruecklesen fehlgeschlagen - Register erneut lesen!");
+                return;
+              }
+              if (id(tech_rb) == id(tech_value)) {
+                finish("OK", id(tech_write_reply) == 0
+                               ? "geschrieben und zurueckgelesen"
+                               : "geschrieben (Antwort untypisch), Zuruecklesen stimmt");
+              } else if (id(tech_rb) == id(tech_old)) {
+                finish("FEHLER", "Ofen hat den Wert nicht uebernommen (alter Wert unveraendert)");
+              } else {
+                finish("UNSICHER", "Zurueckgelesener Wert weder alt noch neu - pruefen!");
+              }
+              return;
+            }
+
+            default:
+              finish("FEHLER", "interner Schrittfehler");
+              return;
+          }
