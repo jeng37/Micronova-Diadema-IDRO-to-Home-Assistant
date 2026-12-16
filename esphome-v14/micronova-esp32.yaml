@@ -400,11 +400,9 @@ sensor:
         sorting_group_id: group_stove
         sorting_weight: 60
 
-    water_pressure:
-      name: Water pressure
-      web_server:
-        sorting_group_id: group_stove
-        sorting_weight: 70
+    # water_pressure entfernt 16.12.: Diadema IDRO hat keinen elektronischen
+    # Drucksensor (Display zeigt keinen Druck). Standardregister RAM 0x3C war
+    # immer 0 -> "0,0 bar" und verursachte 0x3C-Lesetimeouts.
 
     memory_address_sensor2:
       id: h2o_setpoint_live
