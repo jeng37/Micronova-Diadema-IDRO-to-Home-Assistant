@@ -71,12 +71,26 @@ der „Alles zurückspielen"-Button bleiben sichtbar.
 
 **Geänderte Datei:** `scanner-popup-v8-techniker.js`
 
+## 4. „Water pressure"-Entity entfernt
+
+Der Diadema IDRO hat keinen elektronischen Drucksensor (das Display zeigt
+keinen Druck). Das Standardregister `RAM 0x3C` war in allen Scans `0` → die
+Anzeige blieb bei „0,0 bar" und das Register verursachte wiederholte
+`0x3C`-Lesetimeouts im Debug-Log. Die Entity wurde entfernt.
+
+**Geänderte Datei:** `micronova-esp32.yaml`
+
+> Hinweis: `techniker_sysinfo.h` (von `techniker.yaml` via `includes`
+> eingebunden) wird nun im Repo mitgeführt.
+
 ---
 
-### Zusammenfassung geänderter Dateien
-- `wochenplan.yaml`
-- `micronova-esp32.yaml`
-- `scanner-popup-v8-techniker.js`
+### Zusammenfassung geänderter / ergänzter Dateien
+- `wochenplan.yaml` (Modulation V5.0)
+- `micronova-esp32.yaml` (stove_power_live id, water_pressure entfernt)
+- `scanner-popup-v8-techniker.js` (Scan-Buttons, einklappbare Liste)
+- `techniker_sysinfo.h` (nun im Repo)
+- `techniker.yaml` (unverändert, zur Vollständigkeit)
 
 Keine Zugangsdaten, IPs oder personenbezogenen Daten in den geänderten
 Dateien (WLAN/API/OTA liegen in separaten Secrets).
