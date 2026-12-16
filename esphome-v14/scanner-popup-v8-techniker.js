@@ -1776,14 +1776,19 @@ function init() {
     restoreBox.append(el('div', {style: 'margin:6px 0'},
       writable.length ? button(`⟲ Alles auf Original zurückspielen (${writable.length} Werte)`, () => restoreAll(writable), BTN + ';border-color:#86efac') : ''));
     if (!rows.length) { restoreBox.append(el('div', {style: 'color:#86efac'}, '✓ EEPROM entspricht dem Original.')); return; }
+    // Lange Liste einklappbar (standardmaessig zu), damit es uebersichtlich bleibt.
+    const details = el('details', {style: 'margin-top:8px'});
+    details.append(el('summary', {style: 'cursor:pointer;user-select:none;padding:6px 10px;background:#242424;border:1px solid #3a3a3a;border-radius:6px;font-size:13px;color:#eee'},
+      `${rows.length} abweichende Adresse${rows.length === 1 ? '' : 'n'} anzeigen / ausblenden`));
     for (const [a, b, c, src] of rows) {
       const pn = paramNameFor(a), k = KNOWN.EEPROM[a];
       const self = SELF_CHANGING(a);
-      restoreBox.append(el('div', {style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-bottom:1px solid #3a3a3a;padding:5px 0;font-size:13px' + (self ? ';color:#888' : '')},
+      details.append(el('div', {style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-bottom:1px solid #3a3a3a;padding:5px 0;font-size:13px' + (self ? ';color:#888' : '')},
         el('span', {style: 'font-family:monospace;min-width:260px'}, `0x${hex(a)}: Original ${b} (${src}) · jetzt ${c}` + (pn ? `  (${pn})` : k ? `  (${k[0]})` : '')),
         self ? el('span', null, 'Zähler/Uhr – bleibt') :
           button(`Zurück auf ${b}`, () => restoreOriginal(a, b, c, pn ? pn.split(' ')[0] : ''), BTN_SMALL + ';border-color:#86efac')));
     }
+    restoreBox.append(details);
   }
 
   async function restoreAll(rows) {
@@ -1961,15 +1966,19 @@ function init() {
   async function startScan(kind) {
     if (scanPending || jobBusy) return;
     const ee = kind === 'EE';
-    if (!confirm(ee ? 'Alle EEPROM-Werte (Parameter) neu einlesen? Nur LESEN, ca. 30 Sekunden.\nDer Ofen heizt normal weiter; Anzeigen in Web/Home Assistant pausieren kurz.' :
+    const ram = kind === 'RAM';
+    const short = ee || ram;                 // Einzelbank = ca. 30 s, RAM+EEPROM = ca. 1 min
+    const area = ee ? 'EEPROM 0x20 - ALLE 256' : ram ? 'RAM 0x00 - ALLE 256' : 'RAM + EEPROM - ALLE 512';
+    const was = ee ? 'EEPROM-Werte (Parameter)' : ram ? 'RAM-Werte (Live-Register)' : 'RAM + EEPROM';
+    if (!confirm(short ? 'Alle ' + was + ' neu einlesen? Nur LESEN, ca. 30 Sekunden.\nDer Ofen heizt normal weiter; Anzeigen in Web/Home Assistant pausieren kurz.' :
       'Kompletten Scan starten (RAM + EEPROM, nur LESEN, ca. 1 Minute)?\n\nDer Ofen heizt normal weiter – er regelt sich selbst. Während des Scans pausiert nur die ESP32-Abfrage: Anzeigen in Web/Home Assistant bleiben ca. 1 Minute stehen, Befehle (z.B. Wochenplan) werden erst danach ausgeführt.')) return;
     scanKind = kind; scanPending = true; updateLocks();
     const show = (t) => { progress.textContent = t; say(t, 'warn'); };
-    show(ee ? 'EEPROM wird eingelesen (ca. 30 s) …' : 'Scan wird angefordert …');
+    show(short ? was + ' werden eingelesen (ca. 30 s) …' : 'Scan wird angefordert …');
     try {
-      await post('/select/' + enc('Scan Bereich') + '/set?option=' + enc(ee ? 'EEPROM 0x20 - ALLE 256' : 'RAM + EEPROM - ALLE 512'));
+      await post('/select/' + enc('Scan Bereich') + '/set?option=' + enc(area));
       await post('/button/' + enc('SCAN STARTEN') + '/press');
-      show(ee ? 'Warte auf 256 EEPROM-Werte (ca. 30 s) …' : 'Scan angefordert. Warte auf vollständigen Bericht (512 Register) …');
+      show(short ? 'Warte auf 256 ' + (ee ? 'EEPROM' : 'RAM') + '-Werte (ca. 30 s) …' : 'Scan angefordert. Warte auf vollständigen Bericht (512 Register) …');
       watchdog = setTimeout(() => { scanPending = false; updateLocks(); show('Kein vollständiger Bericht empfangen. Scannerstatus auf Hauptseite prüfen.'); }, 300000);
     } catch (e) { scanPending = false; updateLocks(); show('Anforderung nicht bestätigt: ' + e.message + '. Scannerstatus prüfen.'); }
   }
@@ -1993,9 +2002,11 @@ function init() {
       e.preventDefault();
       const okAll = Object.keys(p.RAM).length === 256 && Object.keys(p.EEPROM).length === 256;
       const okEE = Object.keys(p.EEPROM).length === 256;
-      if (!(scanKind === 'EE' ? okEE : okAll)) { progress.textContent = 'Unvollständiger Bericht; warte auf vollständigen Scan.'; return; }
+      const okRAM = Object.keys(p.RAM).length === 256;
+      const ok = scanKind === 'EE' ? okEE : scanKind === 'RAM' ? okRAM : okAll;
+      if (!ok) { progress.textContent = 'Unvollständiger Bericht; warte auf vollständigen Scan.'; return; }
       clearTimeout(watchdog); scanPending = false; updateLocks();
-      progress.textContent = scanKind === 'EE' ? '256 EEPROM-Werte empfangen.' : '512 Register empfangen.';
+      progress.textContent = scanKind === 'EE' ? '256 EEPROM-Werte empfangen.' : scanKind === 'RAM' ? '256 RAM-Werte empfangen.' : '512 Register empfangen.';
       say(progress.textContent + ' Alle Werte aktualisiert.', 'ok');
       pendingAutoBackup = true;
     }
@@ -2010,6 +2021,8 @@ function init() {
 
   paramHead.insertBefore(refreshEE, valInfo);
   actions.append(refresh,
+    button('RAM 0x00 scannen', () => startScan('RAM'), BTN + ';border-color:#93c5fd'),
+    button('EEPROM 0x20 scannen', () => startScan('EE'), BTN + ';border-color:#93c5fd'),
     button('Letzten Scan übernehmen', () => { const a = document.getElementById('micronova-scan-report-v5-fix5'); if (a && a.value) { input.value = a.value; source = 'Scanner-Bericht'; load(); } else scanStatus.textContent = 'Kein Bericht im Scanner-Popup. Bitte dort einen Scan öffnen oder hier einfügen.'; }),
     button('Text auswerten', () => { source = 'Manueller Import'; load(); }),
     button('Als Vergleich merken', () => { if (current) { baseline = JSON.parse(JSON.stringify(current)); say('Vergleich gemerkt.', 'ok'); renderAll(); } else say('Zuerst einen Scan laden.', 'err'); }),

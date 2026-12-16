@@ -370,6 +370,7 @@ sensor:
   - platform: micronova
 
     water_temperature:
+      id: water_temp_live
       name: Water temperature
       memory_location: 0x00
       memory_address: 0x01
@@ -384,6 +385,7 @@ sensor:
         sorting_weight: 50
 
     stove_power:
+      id: stove_power_live
       name: Stove power level
       memory_location: 0x20
       memory_address: 0x85
@@ -405,6 +407,7 @@ sensor:
         sorting_weight: 70
 
     memory_address_sensor2:
+      id: h2o_setpoint_live
       memory_location: 0x20
       memory_address: 0x0C
       name: H2o Temperature Setpoint
@@ -437,10 +440,10 @@ sensor:
   # ----------------------------------------------------------
   # VL53L0X PELLET LEVEL - STABLE V4
   #
-  # KALIBRIERUNG PELLETBEHAELTER 22.10.2026:
+  # KALIBRIERUNG PELLETBEHAELTER 15.12.2026:
   #
-  #   >=65 cm = 0 % Fuellstand (real kalibrierter Leerpunkt)
-  #   42 cm =  25 % Fuellstand
+  #   >=61.5 cm = 0 % Fuellstand (real kalibrierter Leerpunkt)
+  #   41.75 cm = 25 % Fuellstand (linear interpoliert)
   #   22 cm =  50 % Fuellstand
   #   10 cm =  90 % Fuellstand
   #   <=4.3 cm = 100 % Anzeige (obere Saettigungsgrenze)
@@ -451,7 +454,7 @@ sensor:
   # - Der VL53L0X kann den Bereich oberhalb seiner Unterkante nicht
   #   direkt messen. Ab <=4.3 cm wird die Anzeige auf 100 % begrenzt.
   # - Die Kennlinie wird zwischen den Stuetzpunkten linear interpoliert.
-  # - Der real kalibrierte Leerpunkt liegt bei 65 cm.
+  # - Der real kalibrierte Leerpunkt liegt bei 61.5 cm.
   #
   # WICHTIGE FIXES:
   # - long_range AUS
@@ -467,10 +470,14 @@ sensor:
     address: 0x29
     update_interval: never
 
-    long_range: false
-    signal_rate_limit: 0.25
-    timeout: 20ms
-    timing_budget: 100000us
+    # TEST 15.12.2026: Fernmodus EIN, um den 65 cm tiefen Tank zu erreichen.
+    # long_range erzwingt intern signal_rate_limit = 0.1 (schwaechere
+    # Rueckkehr vom dunklen Boden wird akzeptiert) und laengere VCSEL-Pulse.
+    # Mehr Messzeit (timing_budget) = mehr Reichweite auf schwachem Signal.
+    long_range: true
+    signal_rate_limit: 0.1
+    timeout: 300ms
+    timing_budget: 200000us
 
     on_raw_value:
       then:
@@ -547,11 +554,15 @@ sensor:
             //
             // Reale Stuetzpunkte / aktuelle Kalibrierung:
             //
-            //   65.0 cm =   0 %  (Behaelter leer - real gemessen)
-            //   42.0 cm =  25 %
+            //   61.5 cm =   0 %  (Behaelter leer - real gemessen 15.12.2026)
             //   22.0 cm =  50 %
             //   10.0 cm =  90 %
             //   <=4.3 cm = 100 % ANZEIGE (Saettigung; Ueberfuellung nicht messbar)
+            //
+            // HINWEIS: Nach Neuausrichtung des Sensors wurde der
+            // Leerpunkt mit 61.5 cm (Median aus 614/615/615 mm)
+            // bei komplett leerem Behaelter neu gemessen.
+            // Die uebrigen Stuetzpunkte bleiben unveraendert.
             //
             // Zwischen den Punkten wird linear interpoliert.
             // Negative Abstaende sind mit dem VL53L0X nicht messbar.
@@ -560,8 +571,7 @@ sensor:
 
             const float distance_cm = median * 100.0f;
 
-            constexpr float DIST_0_PERCENT_CM   = 65.0f;
-            constexpr float DIST_25_PERCENT_CM  = 42.0f;
+            constexpr float DIST_0_PERCENT_CM   = 61.5f;
             constexpr float DIST_50_PERCENT_CM  = 22.0f;
             constexpr float DIST_90_PERCENT_CM  = 10.0f;
             constexpr float DIST_100_PERCENT_CM = 4.3f;
@@ -570,28 +580,18 @@ sensor:
 
             if (distance_cm >= DIST_0_PERCENT_CM) {
 
-              // 65 cm oder mehr = sicher leer
+              // 61.5 cm oder mehr = leer
               fill_pct = 0.0f;
-
-            } else if (distance_cm >= DIST_25_PERCENT_CM) {
-
-              // 65 -> 42 cm
-              //  0 -> 25 %
-              fill_pct =
-                0.0f +
-                (DIST_0_PERCENT_CM - distance_cm) *
-                25.0f /
-                (DIST_0_PERCENT_CM - DIST_25_PERCENT_CM);
 
             } else if (distance_cm >= DIST_50_PERCENT_CM) {
 
-              // 42 -> 22 cm
-              // 25 -> 50 %
+              // 61.5 -> 22 cm
+              //  0 -> 50 %
               fill_pct =
-                25.0f +
-                (DIST_25_PERCENT_CM - distance_cm) *
-                25.0f /
-                (DIST_25_PERCENT_CM - DIST_50_PERCENT_CM);
+                0.0f +
+                (DIST_0_PERCENT_CM - distance_cm) *
+                50.0f /
+                (DIST_0_PERCENT_CM - DIST_50_PERCENT_CM);
 
             } else if (distance_cm >= DIST_90_PERCENT_CM) {
 

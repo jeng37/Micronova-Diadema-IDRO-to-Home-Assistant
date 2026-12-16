@@ -1,0 +1,5656 @@
+# ============================================================
+# MICRONOVA WOCHENPLAN - INCLUDE-MODUL V5.0 (WOCHENPLAN + EINMALIG + OFENUHR-SYNC + LEISTUNGSPLAN + OFENSTATUS LIVE + MODULATION + STATUS-LOG)
+#
+# Einbinden in der Haupt-YAML unter packages:
+#     wochenplan: !include wochenplan.yaml
+# Deaktivieren: Zeile mit # auskommentieren -> alter Stand.
+#
+# BEDIENUNG:
+#   Einfach Werte aendern. Nach 5 Sekunden ohne weitere Aenderung
+#   wird automatisch in den Ofen geschrieben und zur Kontrolle
+#   zurueckgelesen. Kein Laden/Speichern-Knopf noetig.
+#   Beim Start und alle 30 min wird alles aus dem Ofen gelesen.
+#   EINMALIG: Bei Tage = "nur <Tag>" kann "P<n> nur einmalig" an-
+#   geschaltet werden. Nach dem letzten Schaltpunkt (Start/Stop) an
+#   diesem Tag (+2 min) schaltet der ESP das Programm automatisch
+#   AUS (P<n> aktiv = aus wird in den Ofen geschrieben).
+#   Massgeblich ist die Ofen-Uhr (EEPROM F8/F9/FA).
+#   OFENUHR-SYNC: Die Ofenuhr wird 1x oder 2x taeglich zu frei
+#   waehlbaren Zeiten (immer xx:x5, nie auf einer Schaltzeit)
+#   mit der Internetzeit (SNTP, Ersatz: Home
+#   Assistant) gestellt.
+#   SPARSAM (V3.9): Geschrieben wird NUR, wenn die Abweichung die
+#   eingestellte Schwelle erreicht (Automatik) bzw. >= 1 min (Knopf),
+#   und dann NUR die Felder, die wirklich anders sind
+#   (Wochentag / Stunde / Minute einzeln). Sonst kein Write.
+#   V3.7: Die laufende Ofenuhr liegt im RAM (aus Scans 25./26.11.):
+#     RAM 0x64 = Wochentag (1=Mo), 0x65 = Stunde, 0x66 = Minute (binaer)
+#   EEPROM F8/F9/FA (BCD) ist die Kopie. Geaenderte Felder werden in
+#   beide geschrieben: RAM ueber 0x80 (nur 0x64/0x65/0x66!) + EEPROM 0xA0.
+#   Kontrolle: sofort und nochmals nach ca. 70 s (ob die Uhr weiterlaeuft).
+#   Liegt eine aktive Schaltzeit im Korrekturbereich, wird der Sync
+#   uebersprungen (kein Start/Stop wird ausgelassen oder doppelt).
+#   EINGABESCHUTZ: Werte, die du waehrend Lesen/Schreiben aenderst,
+#   werden vom Ruecklesen NICHT ueberschrieben, sondern danach
+#   ebenfalls gespeichert.
+#
+# EEPROM-Zuordnung (Vergleichs-Scans + Live-Test 26.11.2026):
+#   Programm n (0..3): Basis 0x4D + n*10
+#     +0 START, +1 STOP, +2..+8 Mo..So (1=an, 0=aus)
+#     Zeit: 0..143 = 00:00..23:50 (10-Min-Schritte), 144 (0x90) = OFF
+#   (0x56/0x60/0x6A/0x74 = 0x4B -> unbekannt, wird NIE geschrieben)
+#   0xB8       = HABILITER CHRONO (Hauptschalter)
+#   0xB9..0xBC = Programm 1..4 aktiv
+#
+# PAUSEN-SCHUTZ (Final Cleaning):
+#   Ist CHRONO EIN, wird ein Plan NICHT gespeichert, wenn ein Start
+#   weniger als 20 Minuten nach einem Stop liegt (alle Programme,
+#   auch ueber Mitternacht). Starten ohne vorherigen Stop ist frei.
+#   CHRONO AUS schalten ist immer moeglich.
+#
+#   LEISTUNGSPLAN (V4.0): 6 Eintraege "Tag(e) + Uhrzeit -> Power 1..5".
+#   Zum eingestellten Zeitpunkt setzt der ESP den bestehenden Eintrag
+#   "Power level" (dieselbe Funktion wie der Schieberegler).
+#   Alle Einstellungen bleiben nach Neustart gespeichert.
+#   Ist die Leistung schon richtig, wird NICHTS geschrieben.
+#   Zeitquelle: Internetzeit (NTP / HA), Ersatz: Ofenuhr.
+#
+#   OFENSTATUS LIVE (V4.1): RAM 0x21 wird vom Micronova-Poller alle 2 s
+#   mitgelesen (wie alle anderen Werte) und 1:1 als Text angezeigt:
+#     0 Off, 1 Start, 2 Pellets loading, 3 Ignition, 4 Working,
+#     5 Brazier cleaning, 6 Final cleaning, 7 H-OFF (bestaetigt 06.12.),
+#     8 No pellets alarm, 9 No ignition alarm, sonst "Unbekannt (Wert)".
+#   V4.5: KEINE Berechnung/Schaetzung mehr. Angezeigt wird NUR, was der
+#     Ofen in RAM 0x21 meldet. (V4.3 RAM 0x45 und V4.4 Wasser>=Soll waren
+#     falsch: Display zeigte "TRAVAILLE" bei Wasser 70 / Soll 70.)
+#   V4.6: MODULATION = RAM 0x21 ist 4 UND RAM 0xA2 ist 0.
+#     Belegt durch Messungen am 06.12.: Display MODULATION -> 0xA2 = 0
+#     (Scan 16:09 und live 17:05); Display TRAVAILLE -> 0xA2 = 1 oder 2
+#     (5 Messungen). RAM 0x32 ist KEIN Merker (TRAVAILLE zeigte 43).
+#     Wechsel Working <-> Modulation wird erst nach 6 s gleichem Wert
+#     uebernommen (gegen einzelne Lesefehler). Alle anderen Zustaende
+#     sofort. Ist 0xA2 ungueltig -> "Working" (keine Annahme).
+#     Diagnose RAM 0x32 / 0xA0 / 0xA2 bleiben sichtbar (nur Anzeige).
+#   V4.7: V4.6-Regel WIDERLEGT (06.12. 19:30: Display TRAVAILLE,
+#     Anzeige "Modulation" -> RAM 0xA2 = 0 auch bei TRAVAILLE).
+#     "Modulation" wird NICHT mehr abgeleitet. RAM 0x21 = 4 wird
+#     wieder 1:1 als "Working" angezeigt, bis ein Register durch
+#     mehrere Scans mit Display MODULATION sicher belegt ist.
+#     Diagnose RAM 0x32 / 0xA0 / 0xA2 bleiben zur Suche sichtbar.
+#   V4.8 (0xA2 + Schalter/Verzoegerung) ZURUECKGENOMMEN.
+#   V4.9: Status ist wieder EXAKT RAM 0x21 (wie alle anderen Zustaende).
+#     08.12. 12:06 endgueltig widerlegt: 0xA2 = 0 bei Wasser 61,5 / Soll 70,
+#     Leistung 5, Luefter 2150 (Vollast). RAM 0x21 ist in ALLEN 7 Scans
+#     (MODULATION und TRAVAILLE) = 4 -> der Ofen meldet in 0x21 keinen
+#     eigenen Wert fuer Modulation. Es wird NICHTS mehr abgeleitet.
+#   V5.0 (16.12.): MODULATION wieder aktiv - jetzt ueber die LEISTUNGSSTUFE.
+#     Regel: MODULATION = Wasser >= Soll UND eingestellte Leistungsstufe >= 2.
+#     Grund: Bei Erreichen des Solls drosselt der Ofen von der Sollstufe auf
+#     Minimum (= Display MODULATION). Auf Stufe 1 laeuft er schon auf Minimum
+#     und kann nicht drosseln -> Display bleibt TRAVAILLE, auch wenn Wasser
+#     ueber Soll. Belegt 16.12.: Soll 65 / Wasser 66 / Stufe 1 -> TRAVAILLE;
+#     gleiche Temp., Stufe 3 -> sofort MODULATION (EEPROM 0x85 bleibt 3).
+#     Flag-Register verworfen: 0x45/0x23/0x8A/0xC3 wackeln zwischen zwei MOD-
+#     Scans; 0xA2 ueber Sessions widerspruechlich (06.12. MOD=0, 16.12. MOD=1).
+#     Leistungsstufe aus Sensor stove_power_live (EEPROM 0x85, neue id in
+#     micronova-esp32.yaml). Hysterese 2 C + 6 s-Entprellung wie gehabt.
+#   LASER (V4.5): 45 s nach dem Start wird der VL53L0X automatisch noch
+#     einmal geprueft (wie Knopf RESCAN), damit er nach einem Neustart
+#     nicht bis zu 5 min OFFLINE bleibt.
+#   STATUS-LOG (V4.2): die letzten 10 Statuswechsel mit Wochentag, Datum,
+#   Uhrzeit und Dauer des vorherigen Zustands ("Statuslog 1" = neuester).
+#   Knopf "STATUS-LOG LOESCHEN" leert die Liste. (Nur im ESP-RAM,
+#   nach einem ESP-Neustart beginnt die Liste neu.)
+#
+# SICHERHEIT:
+# - Es werden NUR geaenderte Bytes geschrieben, NUR an den oben
+#   genannten Adressen (harte Pruefung im Code).
+# - Geschrieben wird erst, wenn alles einmal erfolgreich aus dem
+#   Ofen gelesen wurde.
+# - Waehrend Lesen/Schreiben sind Scanner und Uhrlesung gesperrt
+#   (gleiche Sperre wie im bestehenden Code).
+# - Am Ofen-Display waehrenddessen KEIN Menue offen lassen.
+# ============================================================
+
+web_server:
+  sorting_groups:
+    - id: group_wochenplan
+      name: "🔥 OFEN - WOCHENPLAN"
+      sorting_weight: 16
+    - id: group_statuslog
+      name: "📜 OFENSTATUS LOG"
+      sorting_weight: 12
+    - id: group_leistung
+      name: "⚡ OFEN - LEISTUNGSPLAN"
+      sorting_weight: 17
+
+
+time:
+  # Internetzeit (NTP) - primaer
+  - platform: sntp
+    id: wp_net_time
+    timezone: Europe/Berlin
+    on_time:
+      # Jede Minute bei Sekunde 2 pruefen, ob gestellt werden soll
+      - seconds: 2
+        then:
+          - if:
+              condition:
+                lambda: |-
+                  return !id(wp_clock_sync_run).is_running();
+              then:
+                - script.execute: wp_clock_sync_run
+
+  # Home-Assistant-Zeit - Ersatz, falls NTP nicht erreichbar
+  - platform: homeassistant
+    id: wp_ha_time
+
+
+globals:
+  - id: wp_busy
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  - id: wp_read_active
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  - id: wp_read_step
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+  - id: wp_read_phase
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+  - id: wp_req_started
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+
+  - id: wp_loaded_valid
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  - id: wp_last_read_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+
+  - id: wp_pending_since
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+
+  - id: wp_pending_shown
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  - id: wp_conflict_shown
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  - id: wp_sync_manual
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  - id: wp_sync_did
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  - id: wp_sync_last_slot
+    type: int
+    restore_value: no
+    initial_value: "-1"
+
+  - id: wp_sync_exp_mow
+    type: int
+    restore_value: no
+    initial_value: "-1"
+
+  - id: wp_write_idx
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+  - id: wp_info_base
+    type: std::vector<std::string>
+    restore_value: no
+
+  - id: wp_addrs
+    type: std::vector<int>
+    restore_value: no
+
+  - id: wp_raw
+    type: std::vector<int>
+    restore_value: no
+
+  - id: wp_loaded
+    type: std::vector<int>
+    restore_value: no
+
+  - id: wp_last_desired
+    type: std::vector<int>
+    restore_value: no
+
+  - id: wp_write_addrs
+    type: std::vector<int>
+    restore_value: no
+
+  - id: wp_write_vals
+    type: std::vector<int>
+    restore_value: no
+
+  - id: wp_ui_want
+    type: std::vector<int>
+    restore_value: no
+
+  - id: wp_ui_snapshot
+    type: std::vector<int>
+    restore_value: no
+
+  - id: wp_pw_last_msg
+    type: std::string
+    restore_value: no
+
+  - id: wp_slog
+    type: std::vector<std::string>
+    restore_value: no
+
+  - id: wp_slog_last_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+
+text_sensor:
+  - platform: template
+    name: "Wochenplan Status"
+    id: wp_status
+    update_interval: never
+    icon: "mdi:information-outline"
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 1
+
+  - platform: template
+    name: "Programm 1"
+    id: wp_p1_info
+    update_interval: never
+    icon: "mdi:numeric-1-circle"
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 10
+
+  - platform: template
+    name: "Programm 2"
+    id: wp_p2_info
+    update_interval: never
+    icon: "mdi:numeric-2-circle"
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 20
+
+  - platform: template
+    name: "Programm 3"
+    id: wp_p3_info
+    update_interval: never
+    icon: "mdi:numeric-3-circle"
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 30
+
+  - platform: template
+    name: "Programm 4"
+    id: wp_p4_info
+    update_interval: never
+    icon: "mdi:numeric-4-circle"
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 40
+
+  # ---- Ofenuhr Internet-Sync (Gruppe OFEN - TAG / UHRZEIT) ----
+  - platform: template
+    name: "🌐 Ofenuhr Internet-Sync"
+    id: wp_sync_status
+    update_interval: never
+    icon: "mdi:web-clock"
+    web_server:
+      sorting_group_id: group_clock
+      sorting_weight: 50
+
+  # ---- LEISTUNGSPLAN ----
+  - platform: template
+    name: "Leistungsplan Status"
+    id: wp_pw_status
+    update_interval: never
+    icon: "mdi:lightning-bolt-circle"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 1
+
+  - platform: template
+    name: "Leistung 1"
+    id: wp_pw1_info
+    update_interval: never
+    icon: "mdi:numeric-1-circle"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 10
+
+  - platform: template
+    name: "Leistung 2"
+    id: wp_pw2_info
+    update_interval: never
+    icon: "mdi:numeric-2-circle"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 20
+
+  - platform: template
+    name: "Leistung 3"
+    id: wp_pw3_info
+    update_interval: never
+    icon: "mdi:numeric-3-circle"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 30
+
+  - platform: template
+    name: "Leistung 4"
+    id: wp_pw4_info
+    update_interval: never
+    icon: "mdi:numeric-4-circle"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 40
+
+  - platform: template
+    name: "Leistung 5"
+    id: wp_pw5_info
+    update_interval: never
+    icon: "mdi:numeric-5-circle"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 50
+
+  - platform: template
+    name: "Leistung 6"
+    id: wp_pw6_info
+    update_interval: never
+    icon: "mdi:numeric-6-circle"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 60
+
+  # ---- OFENSTATUS LIVE (aus RAM 0x21) ----
+  - platform: template
+    name: "Ofenstatus LIVE"
+    id: wp_stove_state
+    update_interval: never
+    icon: "mdi:fire"
+    web_server:
+      sorting_group_id: group_stove
+      sorting_weight: 79
+
+  - platform: template
+    name: "Statuslog 1"
+    id: wp_slog1
+    update_interval: never
+    icon: "mdi:history"
+    web_server:
+      sorting_group_id: group_statuslog
+      sorting_weight: 2
+
+  - platform: template
+    name: "Statuslog 2"
+    id: wp_slog2
+    update_interval: never
+    icon: "mdi:history"
+    web_server:
+      sorting_group_id: group_statuslog
+      sorting_weight: 3
+
+  - platform: template
+    name: "Statuslog 3"
+    id: wp_slog3
+    update_interval: never
+    icon: "mdi:history"
+    web_server:
+      sorting_group_id: group_statuslog
+      sorting_weight: 4
+
+  - platform: template
+    name: "Statuslog 4"
+    id: wp_slog4
+    update_interval: never
+    icon: "mdi:history"
+    web_server:
+      sorting_group_id: group_statuslog
+      sorting_weight: 5
+
+  - platform: template
+    name: "Statuslog 5"
+    id: wp_slog5
+    update_interval: never
+    icon: "mdi:history"
+    web_server:
+      sorting_group_id: group_statuslog
+      sorting_weight: 6
+
+  - platform: template
+    name: "Statuslog 6"
+    id: wp_slog6
+    update_interval: never
+    icon: "mdi:history"
+    web_server:
+      sorting_group_id: group_statuslog
+      sorting_weight: 7
+
+  - platform: template
+    name: "Statuslog 7"
+    id: wp_slog7
+    update_interval: never
+    icon: "mdi:history"
+    web_server:
+      sorting_group_id: group_statuslog
+      sorting_weight: 8
+
+  - platform: template
+    name: "Statuslog 8"
+    id: wp_slog8
+    update_interval: never
+    icon: "mdi:history"
+    web_server:
+      sorting_group_id: group_statuslog
+      sorting_weight: 9
+
+  - platform: template
+    name: "Statuslog 9"
+    id: wp_slog9
+    update_interval: never
+    icon: "mdi:history"
+    web_server:
+      sorting_group_id: group_statuslog
+      sorting_weight: 10
+
+  - platform: template
+    name: "Statuslog 10"
+    id: wp_slog10
+    update_interval: never
+    icon: "mdi:history"
+    web_server:
+      sorting_group_id: group_statuslog
+      sorting_weight: 11
+
+
+switch:
+  - platform: template
+    name: "⏰ CHRONO EIN/AUS (HABILITER CHRONO)"
+    id: wp_master
+    icon: "mdi:calendar-clock"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 5
+
+  - platform: template
+    name: "P1 aktiv"
+    id: wp_p1_en
+    icon: "mdi:power"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 11
+
+  - platform: template
+    name: "P2 aktiv"
+    id: wp_p2_en
+    icon: "mdi:power"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 21
+
+  - platform: template
+    name: "P3 aktiv"
+    id: wp_p3_en
+    icon: "mdi:power"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 31
+
+  - platform: template
+    name: "P4 aktiv"
+    id: wp_p4_en
+    icon: "mdi:power"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 41
+
+  - platform: template
+    name: "P1 1️⃣ nur einmalig"
+    id: wp_p1_once
+    icon: "mdi:calendar-today"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 15
+
+  - platform: template
+    name: "P2 1️⃣ nur einmalig"
+    id: wp_p2_once
+    icon: "mdi:calendar-today"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 25
+
+  - platform: template
+    name: "P3 1️⃣ nur einmalig"
+    id: wp_p3_once
+    icon: "mdi:calendar-today"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 35
+
+  - platform: template
+    name: "P4 1️⃣ nur einmalig"
+    id: wp_p4_once
+    icon: "mdi:calendar-today"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 45
+
+  # ---- LEISTUNGSPLAN ----
+  - platform: template
+    name: "Leistungsplan EIN/AUS"
+    id: wp_pw_master
+    icon: "mdi:lightning-bolt"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 5
+
+  - platform: template
+    name: "L1 aktiv"
+    id: wp_pw1_en
+    icon: "mdi:power"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 11
+
+  - platform: template
+    name: "L2 aktiv"
+    id: wp_pw2_en
+    icon: "mdi:power"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 21
+
+  - platform: template
+    name: "L3 aktiv"
+    id: wp_pw3_en
+    icon: "mdi:power"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 31
+
+  - platform: template
+    name: "L4 aktiv"
+    id: wp_pw4_en
+    icon: "mdi:power"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 41
+
+  - platform: template
+    name: "L5 aktiv"
+    id: wp_pw5_en
+    icon: "mdi:power"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 51
+
+  - platform: template
+    name: "L6 aktiv"
+    id: wp_pw6_en
+    icon: "mdi:power"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 61
+
+
+sensor:
+  # Micronova-Poller liest RAM 0x21 alle 2 s mit (kein eigener Buszugriff)
+  - platform: micronova
+    memory_address_sensor:
+      id: wp_state_raw
+      name: "Status Rohwert RAM 0x21"
+      memory_location: 0x00
+      memory_address: 0x21
+      accuracy_decimals: 0
+      web_server:
+        sorting_group_id: group_stove
+        sorting_weight: 83
+
+  - platform: micronova
+    memory_address_sensor:
+      id: wp_diag_32
+      name: "Diagnose RAM 0x32"
+      memory_location: 0x00
+      memory_address: 0x32
+      accuracy_decimals: 0
+      web_server:
+        sorting_group_id: group_stove
+        sorting_weight: 85
+
+  - platform: micronova
+    memory_address_sensor:
+      id: wp_diag_a0
+      name: "Diagnose RAM 0xA0"
+      memory_location: 0x00
+      memory_address: 0xA0
+      accuracy_decimals: 0
+      web_server:
+        sorting_group_id: group_stove
+        sorting_weight: 86
+
+  - platform: micronova
+    memory_address_sensor:
+      id: wp_diag_a2
+      name: "Diagnose RAM 0xA2"
+      memory_location: 0x00
+      memory_address: 0xA2
+      accuracy_decimals: 0
+      web_server:
+        sorting_group_id: group_stove
+        sorting_weight: 87
+
+
+select:
+  - platform: template
+    name: "P1 ▶ Start"
+    id: wp_p1_start
+    icon: "mdi:fire"
+    optimistic: true
+    restore_value: false
+    initial_option: "OFF"
+    options:
+      - "OFF"
+      - "00:00"
+      - "00:10"
+      - "00:20"
+      - "00:30"
+      - "00:40"
+      - "00:50"
+      - "01:00"
+      - "01:10"
+      - "01:20"
+      - "01:30"
+      - "01:40"
+      - "01:50"
+      - "02:00"
+      - "02:10"
+      - "02:20"
+      - "02:30"
+      - "02:40"
+      - "02:50"
+      - "03:00"
+      - "03:10"
+      - "03:20"
+      - "03:30"
+      - "03:40"
+      - "03:50"
+      - "04:00"
+      - "04:10"
+      - "04:20"
+      - "04:30"
+      - "04:40"
+      - "04:50"
+      - "05:00"
+      - "05:10"
+      - "05:20"
+      - "05:30"
+      - "05:40"
+      - "05:50"
+      - "06:00"
+      - "06:10"
+      - "06:20"
+      - "06:30"
+      - "06:40"
+      - "06:50"
+      - "07:00"
+      - "07:10"
+      - "07:20"
+      - "07:30"
+      - "07:40"
+      - "07:50"
+      - "08:00"
+      - "08:10"
+      - "08:20"
+      - "08:30"
+      - "08:40"
+      - "08:50"
+      - "09:00"
+      - "09:10"
+      - "09:20"
+      - "09:30"
+      - "09:40"
+      - "09:50"
+      - "10:00"
+      - "10:10"
+      - "10:20"
+      - "10:30"
+      - "10:40"
+      - "10:50"
+      - "11:00"
+      - "11:10"
+      - "11:20"
+      - "11:30"
+      - "11:40"
+      - "11:50"
+      - "12:00"
+      - "12:10"
+      - "12:20"
+      - "12:30"
+      - "12:40"
+      - "12:50"
+      - "13:00"
+      - "13:10"
+      - "13:20"
+      - "13:30"
+      - "13:40"
+      - "13:50"
+      - "14:00"
+      - "14:10"
+      - "14:20"
+      - "14:30"
+      - "14:40"
+      - "14:50"
+      - "15:00"
+      - "15:10"
+      - "15:20"
+      - "15:30"
+      - "15:40"
+      - "15:50"
+      - "16:00"
+      - "16:10"
+      - "16:20"
+      - "16:30"
+      - "16:40"
+      - "16:50"
+      - "17:00"
+      - "17:10"
+      - "17:20"
+      - "17:30"
+      - "17:40"
+      - "17:50"
+      - "18:00"
+      - "18:10"
+      - "18:20"
+      - "18:30"
+      - "18:40"
+      - "18:50"
+      - "19:00"
+      - "19:10"
+      - "19:20"
+      - "19:30"
+      - "19:40"
+      - "19:50"
+      - "20:00"
+      - "20:10"
+      - "20:20"
+      - "20:30"
+      - "20:40"
+      - "20:50"
+      - "21:00"
+      - "21:10"
+      - "21:20"
+      - "21:30"
+      - "21:40"
+      - "21:50"
+      - "22:00"
+      - "22:10"
+      - "22:20"
+      - "22:30"
+      - "22:40"
+      - "22:50"
+      - "23:00"
+      - "23:10"
+      - "23:20"
+      - "23:30"
+      - "23:40"
+      - "23:50"
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 12
+
+  - platform: template
+    name: "P1 ■ Stop"
+    id: wp_p1_stop
+    icon: "mdi:fire-off"
+    optimistic: true
+    restore_value: false
+    initial_option: "OFF"
+    options:
+      - "OFF"
+      - "00:00"
+      - "00:10"
+      - "00:20"
+      - "00:30"
+      - "00:40"
+      - "00:50"
+      - "01:00"
+      - "01:10"
+      - "01:20"
+      - "01:30"
+      - "01:40"
+      - "01:50"
+      - "02:00"
+      - "02:10"
+      - "02:20"
+      - "02:30"
+      - "02:40"
+      - "02:50"
+      - "03:00"
+      - "03:10"
+      - "03:20"
+      - "03:30"
+      - "03:40"
+      - "03:50"
+      - "04:00"
+      - "04:10"
+      - "04:20"
+      - "04:30"
+      - "04:40"
+      - "04:50"
+      - "05:00"
+      - "05:10"
+      - "05:20"
+      - "05:30"
+      - "05:40"
+      - "05:50"
+      - "06:00"
+      - "06:10"
+      - "06:20"
+      - "06:30"
+      - "06:40"
+      - "06:50"
+      - "07:00"
+      - "07:10"
+      - "07:20"
+      - "07:30"
+      - "07:40"
+      - "07:50"
+      - "08:00"
+      - "08:10"
+      - "08:20"
+      - "08:30"
+      - "08:40"
+      - "08:50"
+      - "09:00"
+      - "09:10"
+      - "09:20"
+      - "09:30"
+      - "09:40"
+      - "09:50"
+      - "10:00"
+      - "10:10"
+      - "10:20"
+      - "10:30"
+      - "10:40"
+      - "10:50"
+      - "11:00"
+      - "11:10"
+      - "11:20"
+      - "11:30"
+      - "11:40"
+      - "11:50"
+      - "12:00"
+      - "12:10"
+      - "12:20"
+      - "12:30"
+      - "12:40"
+      - "12:50"
+      - "13:00"
+      - "13:10"
+      - "13:20"
+      - "13:30"
+      - "13:40"
+      - "13:50"
+      - "14:00"
+      - "14:10"
+      - "14:20"
+      - "14:30"
+      - "14:40"
+      - "14:50"
+      - "15:00"
+      - "15:10"
+      - "15:20"
+      - "15:30"
+      - "15:40"
+      - "15:50"
+      - "16:00"
+      - "16:10"
+      - "16:20"
+      - "16:30"
+      - "16:40"
+      - "16:50"
+      - "17:00"
+      - "17:10"
+      - "17:20"
+      - "17:30"
+      - "17:40"
+      - "17:50"
+      - "18:00"
+      - "18:10"
+      - "18:20"
+      - "18:30"
+      - "18:40"
+      - "18:50"
+      - "19:00"
+      - "19:10"
+      - "19:20"
+      - "19:30"
+      - "19:40"
+      - "19:50"
+      - "20:00"
+      - "20:10"
+      - "20:20"
+      - "20:30"
+      - "20:40"
+      - "20:50"
+      - "21:00"
+      - "21:10"
+      - "21:20"
+      - "21:30"
+      - "21:40"
+      - "21:50"
+      - "22:00"
+      - "22:10"
+      - "22:20"
+      - "22:30"
+      - "22:40"
+      - "22:50"
+      - "23:00"
+      - "23:10"
+      - "23:20"
+      - "23:30"
+      - "23:40"
+      - "23:50"
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 13
+
+  - platform: template
+    name: "P1 📅 Tage"
+    id: wp_p1_days
+    icon: "mdi:calendar-week"
+    optimistic: true
+    restore_value: false
+    initial_option: "Keine Tage"
+    options:
+      - "Täglich"
+      - "Mo-Fr"
+      - "Sa-So"
+      - "Mo-Sa"
+      - "nur Mo"
+      - "nur Di"
+      - "nur Mi"
+      - "nur Do"
+      - "nur Fr"
+      - "nur Sa"
+      - "nur So"
+      - "Keine Tage"
+      - "Individuell (wie im Ofen)"
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 14
+
+  - platform: template
+    name: "P2 ▶ Start"
+    id: wp_p2_start
+    icon: "mdi:fire"
+    optimistic: true
+    restore_value: false
+    initial_option: "OFF"
+    options:
+      - "OFF"
+      - "00:00"
+      - "00:10"
+      - "00:20"
+      - "00:30"
+      - "00:40"
+      - "00:50"
+      - "01:00"
+      - "01:10"
+      - "01:20"
+      - "01:30"
+      - "01:40"
+      - "01:50"
+      - "02:00"
+      - "02:10"
+      - "02:20"
+      - "02:30"
+      - "02:40"
+      - "02:50"
+      - "03:00"
+      - "03:10"
+      - "03:20"
+      - "03:30"
+      - "03:40"
+      - "03:50"
+      - "04:00"
+      - "04:10"
+      - "04:20"
+      - "04:30"
+      - "04:40"
+      - "04:50"
+      - "05:00"
+      - "05:10"
+      - "05:20"
+      - "05:30"
+      - "05:40"
+      - "05:50"
+      - "06:00"
+      - "06:10"
+      - "06:20"
+      - "06:30"
+      - "06:40"
+      - "06:50"
+      - "07:00"
+      - "07:10"
+      - "07:20"
+      - "07:30"
+      - "07:40"
+      - "07:50"
+      - "08:00"
+      - "08:10"
+      - "08:20"
+      - "08:30"
+      - "08:40"
+      - "08:50"
+      - "09:00"
+      - "09:10"
+      - "09:20"
+      - "09:30"
+      - "09:40"
+      - "09:50"
+      - "10:00"
+      - "10:10"
+      - "10:20"
+      - "10:30"
+      - "10:40"
+      - "10:50"
+      - "11:00"
+      - "11:10"
+      - "11:20"
+      - "11:30"
+      - "11:40"
+      - "11:50"
+      - "12:00"
+      - "12:10"
+      - "12:20"
+      - "12:30"
+      - "12:40"
+      - "12:50"
+      - "13:00"
+      - "13:10"
+      - "13:20"
+      - "13:30"
+      - "13:40"
+      - "13:50"
+      - "14:00"
+      - "14:10"
+      - "14:20"
+      - "14:30"
+      - "14:40"
+      - "14:50"
+      - "15:00"
+      - "15:10"
+      - "15:20"
+      - "15:30"
+      - "15:40"
+      - "15:50"
+      - "16:00"
+      - "16:10"
+      - "16:20"
+      - "16:30"
+      - "16:40"
+      - "16:50"
+      - "17:00"
+      - "17:10"
+      - "17:20"
+      - "17:30"
+      - "17:40"
+      - "17:50"
+      - "18:00"
+      - "18:10"
+      - "18:20"
+      - "18:30"
+      - "18:40"
+      - "18:50"
+      - "19:00"
+      - "19:10"
+      - "19:20"
+      - "19:30"
+      - "19:40"
+      - "19:50"
+      - "20:00"
+      - "20:10"
+      - "20:20"
+      - "20:30"
+      - "20:40"
+      - "20:50"
+      - "21:00"
+      - "21:10"
+      - "21:20"
+      - "21:30"
+      - "21:40"
+      - "21:50"
+      - "22:00"
+      - "22:10"
+      - "22:20"
+      - "22:30"
+      - "22:40"
+      - "22:50"
+      - "23:00"
+      - "23:10"
+      - "23:20"
+      - "23:30"
+      - "23:40"
+      - "23:50"
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 22
+
+  - platform: template
+    name: "P2 ■ Stop"
+    id: wp_p2_stop
+    icon: "mdi:fire-off"
+    optimistic: true
+    restore_value: false
+    initial_option: "OFF"
+    options:
+      - "OFF"
+      - "00:00"
+      - "00:10"
+      - "00:20"
+      - "00:30"
+      - "00:40"
+      - "00:50"
+      - "01:00"
+      - "01:10"
+      - "01:20"
+      - "01:30"
+      - "01:40"
+      - "01:50"
+      - "02:00"
+      - "02:10"
+      - "02:20"
+      - "02:30"
+      - "02:40"
+      - "02:50"
+      - "03:00"
+      - "03:10"
+      - "03:20"
+      - "03:30"
+      - "03:40"
+      - "03:50"
+      - "04:00"
+      - "04:10"
+      - "04:20"
+      - "04:30"
+      - "04:40"
+      - "04:50"
+      - "05:00"
+      - "05:10"
+      - "05:20"
+      - "05:30"
+      - "05:40"
+      - "05:50"
+      - "06:00"
+      - "06:10"
+      - "06:20"
+      - "06:30"
+      - "06:40"
+      - "06:50"
+      - "07:00"
+      - "07:10"
+      - "07:20"
+      - "07:30"
+      - "07:40"
+      - "07:50"
+      - "08:00"
+      - "08:10"
+      - "08:20"
+      - "08:30"
+      - "08:40"
+      - "08:50"
+      - "09:00"
+      - "09:10"
+      - "09:20"
+      - "09:30"
+      - "09:40"
+      - "09:50"
+      - "10:00"
+      - "10:10"
+      - "10:20"
+      - "10:30"
+      - "10:40"
+      - "10:50"
+      - "11:00"
+      - "11:10"
+      - "11:20"
+      - "11:30"
+      - "11:40"
+      - "11:50"
+      - "12:00"
+      - "12:10"
+      - "12:20"
+      - "12:30"
+      - "12:40"
+      - "12:50"
+      - "13:00"
+      - "13:10"
+      - "13:20"
+      - "13:30"
+      - "13:40"
+      - "13:50"
+      - "14:00"
+      - "14:10"
+      - "14:20"
+      - "14:30"
+      - "14:40"
+      - "14:50"
+      - "15:00"
+      - "15:10"
+      - "15:20"
+      - "15:30"
+      - "15:40"
+      - "15:50"
+      - "16:00"
+      - "16:10"
+      - "16:20"
+      - "16:30"
+      - "16:40"
+      - "16:50"
+      - "17:00"
+      - "17:10"
+      - "17:20"
+      - "17:30"
+      - "17:40"
+      - "17:50"
+      - "18:00"
+      - "18:10"
+      - "18:20"
+      - "18:30"
+      - "18:40"
+      - "18:50"
+      - "19:00"
+      - "19:10"
+      - "19:20"
+      - "19:30"
+      - "19:40"
+      - "19:50"
+      - "20:00"
+      - "20:10"
+      - "20:20"
+      - "20:30"
+      - "20:40"
+      - "20:50"
+      - "21:00"
+      - "21:10"
+      - "21:20"
+      - "21:30"
+      - "21:40"
+      - "21:50"
+      - "22:00"
+      - "22:10"
+      - "22:20"
+      - "22:30"
+      - "22:40"
+      - "22:50"
+      - "23:00"
+      - "23:10"
+      - "23:20"
+      - "23:30"
+      - "23:40"
+      - "23:50"
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 23
+
+  - platform: template
+    name: "P2 📅 Tage"
+    id: wp_p2_days
+    icon: "mdi:calendar-week"
+    optimistic: true
+    restore_value: false
+    initial_option: "Keine Tage"
+    options:
+      - "Täglich"
+      - "Mo-Fr"
+      - "Sa-So"
+      - "Mo-Sa"
+      - "nur Mo"
+      - "nur Di"
+      - "nur Mi"
+      - "nur Do"
+      - "nur Fr"
+      - "nur Sa"
+      - "nur So"
+      - "Keine Tage"
+      - "Individuell (wie im Ofen)"
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 24
+
+  - platform: template
+    name: "P3 ▶ Start"
+    id: wp_p3_start
+    icon: "mdi:fire"
+    optimistic: true
+    restore_value: false
+    initial_option: "OFF"
+    options:
+      - "OFF"
+      - "00:00"
+      - "00:10"
+      - "00:20"
+      - "00:30"
+      - "00:40"
+      - "00:50"
+      - "01:00"
+      - "01:10"
+      - "01:20"
+      - "01:30"
+      - "01:40"
+      - "01:50"
+      - "02:00"
+      - "02:10"
+      - "02:20"
+      - "02:30"
+      - "02:40"
+      - "02:50"
+      - "03:00"
+      - "03:10"
+      - "03:20"
+      - "03:30"
+      - "03:40"
+      - "03:50"
+      - "04:00"
+      - "04:10"
+      - "04:20"
+      - "04:30"
+      - "04:40"
+      - "04:50"
+      - "05:00"
+      - "05:10"
+      - "05:20"
+      - "05:30"
+      - "05:40"
+      - "05:50"
+      - "06:00"
+      - "06:10"
+      - "06:20"
+      - "06:30"
+      - "06:40"
+      - "06:50"
+      - "07:00"
+      - "07:10"
+      - "07:20"
+      - "07:30"
+      - "07:40"
+      - "07:50"
+      - "08:00"
+      - "08:10"
+      - "08:20"
+      - "08:30"
+      - "08:40"
+      - "08:50"
+      - "09:00"
+      - "09:10"
+      - "09:20"
+      - "09:30"
+      - "09:40"
+      - "09:50"
+      - "10:00"
+      - "10:10"
+      - "10:20"
+      - "10:30"
+      - "10:40"
+      - "10:50"
+      - "11:00"
+      - "11:10"
+      - "11:20"
+      - "11:30"
+      - "11:40"
+      - "11:50"
+      - "12:00"
+      - "12:10"
+      - "12:20"
+      - "12:30"
+      - "12:40"
+      - "12:50"
+      - "13:00"
+      - "13:10"
+      - "13:20"
+      - "13:30"
+      - "13:40"
+      - "13:50"
+      - "14:00"
+      - "14:10"
+      - "14:20"
+      - "14:30"
+      - "14:40"
+      - "14:50"
+      - "15:00"
+      - "15:10"
+      - "15:20"
+      - "15:30"
+      - "15:40"
+      - "15:50"
+      - "16:00"
+      - "16:10"
+      - "16:20"
+      - "16:30"
+      - "16:40"
+      - "16:50"
+      - "17:00"
+      - "17:10"
+      - "17:20"
+      - "17:30"
+      - "17:40"
+      - "17:50"
+      - "18:00"
+      - "18:10"
+      - "18:20"
+      - "18:30"
+      - "18:40"
+      - "18:50"
+      - "19:00"
+      - "19:10"
+      - "19:20"
+      - "19:30"
+      - "19:40"
+      - "19:50"
+      - "20:00"
+      - "20:10"
+      - "20:20"
+      - "20:30"
+      - "20:40"
+      - "20:50"
+      - "21:00"
+      - "21:10"
+      - "21:20"
+      - "21:30"
+      - "21:40"
+      - "21:50"
+      - "22:00"
+      - "22:10"
+      - "22:20"
+      - "22:30"
+      - "22:40"
+      - "22:50"
+      - "23:00"
+      - "23:10"
+      - "23:20"
+      - "23:30"
+      - "23:40"
+      - "23:50"
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 32
+
+  - platform: template
+    name: "P3 ■ Stop"
+    id: wp_p3_stop
+    icon: "mdi:fire-off"
+    optimistic: true
+    restore_value: false
+    initial_option: "OFF"
+    options:
+      - "OFF"
+      - "00:00"
+      - "00:10"
+      - "00:20"
+      - "00:30"
+      - "00:40"
+      - "00:50"
+      - "01:00"
+      - "01:10"
+      - "01:20"
+      - "01:30"
+      - "01:40"
+      - "01:50"
+      - "02:00"
+      - "02:10"
+      - "02:20"
+      - "02:30"
+      - "02:40"
+      - "02:50"
+      - "03:00"
+      - "03:10"
+      - "03:20"
+      - "03:30"
+      - "03:40"
+      - "03:50"
+      - "04:00"
+      - "04:10"
+      - "04:20"
+      - "04:30"
+      - "04:40"
+      - "04:50"
+      - "05:00"
+      - "05:10"
+      - "05:20"
+      - "05:30"
+      - "05:40"
+      - "05:50"
+      - "06:00"
+      - "06:10"
+      - "06:20"
+      - "06:30"
+      - "06:40"
+      - "06:50"
+      - "07:00"
+      - "07:10"
+      - "07:20"
+      - "07:30"
+      - "07:40"
+      - "07:50"
+      - "08:00"
+      - "08:10"
+      - "08:20"
+      - "08:30"
+      - "08:40"
+      - "08:50"
+      - "09:00"
+      - "09:10"
+      - "09:20"
+      - "09:30"
+      - "09:40"
+      - "09:50"
+      - "10:00"
+      - "10:10"
+      - "10:20"
+      - "10:30"
+      - "10:40"
+      - "10:50"
+      - "11:00"
+      - "11:10"
+      - "11:20"
+      - "11:30"
+      - "11:40"
+      - "11:50"
+      - "12:00"
+      - "12:10"
+      - "12:20"
+      - "12:30"
+      - "12:40"
+      - "12:50"
+      - "13:00"
+      - "13:10"
+      - "13:20"
+      - "13:30"
+      - "13:40"
+      - "13:50"
+      - "14:00"
+      - "14:10"
+      - "14:20"
+      - "14:30"
+      - "14:40"
+      - "14:50"
+      - "15:00"
+      - "15:10"
+      - "15:20"
+      - "15:30"
+      - "15:40"
+      - "15:50"
+      - "16:00"
+      - "16:10"
+      - "16:20"
+      - "16:30"
+      - "16:40"
+      - "16:50"
+      - "17:00"
+      - "17:10"
+      - "17:20"
+      - "17:30"
+      - "17:40"
+      - "17:50"
+      - "18:00"
+      - "18:10"
+      - "18:20"
+      - "18:30"
+      - "18:40"
+      - "18:50"
+      - "19:00"
+      - "19:10"
+      - "19:20"
+      - "19:30"
+      - "19:40"
+      - "19:50"
+      - "20:00"
+      - "20:10"
+      - "20:20"
+      - "20:30"
+      - "20:40"
+      - "20:50"
+      - "21:00"
+      - "21:10"
+      - "21:20"
+      - "21:30"
+      - "21:40"
+      - "21:50"
+      - "22:00"
+      - "22:10"
+      - "22:20"
+      - "22:30"
+      - "22:40"
+      - "22:50"
+      - "23:00"
+      - "23:10"
+      - "23:20"
+      - "23:30"
+      - "23:40"
+      - "23:50"
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 33
+
+  - platform: template
+    name: "P3 📅 Tage"
+    id: wp_p3_days
+    icon: "mdi:calendar-week"
+    optimistic: true
+    restore_value: false
+    initial_option: "Keine Tage"
+    options:
+      - "Täglich"
+      - "Mo-Fr"
+      - "Sa-So"
+      - "Mo-Sa"
+      - "nur Mo"
+      - "nur Di"
+      - "nur Mi"
+      - "nur Do"
+      - "nur Fr"
+      - "nur Sa"
+      - "nur So"
+      - "Keine Tage"
+      - "Individuell (wie im Ofen)"
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 34
+
+  - platform: template
+    name: "P4 ▶ Start"
+    id: wp_p4_start
+    icon: "mdi:fire"
+    optimistic: true
+    restore_value: false
+    initial_option: "OFF"
+    options:
+      - "OFF"
+      - "00:00"
+      - "00:10"
+      - "00:20"
+      - "00:30"
+      - "00:40"
+      - "00:50"
+      - "01:00"
+      - "01:10"
+      - "01:20"
+      - "01:30"
+      - "01:40"
+      - "01:50"
+      - "02:00"
+      - "02:10"
+      - "02:20"
+      - "02:30"
+      - "02:40"
+      - "02:50"
+      - "03:00"
+      - "03:10"
+      - "03:20"
+      - "03:30"
+      - "03:40"
+      - "03:50"
+      - "04:00"
+      - "04:10"
+      - "04:20"
+      - "04:30"
+      - "04:40"
+      - "04:50"
+      - "05:00"
+      - "05:10"
+      - "05:20"
+      - "05:30"
+      - "05:40"
+      - "05:50"
+      - "06:00"
+      - "06:10"
+      - "06:20"
+      - "06:30"
+      - "06:40"
+      - "06:50"
+      - "07:00"
+      - "07:10"
+      - "07:20"
+      - "07:30"
+      - "07:40"
+      - "07:50"
+      - "08:00"
+      - "08:10"
+      - "08:20"
+      - "08:30"
+      - "08:40"
+      - "08:50"
+      - "09:00"
+      - "09:10"
+      - "09:20"
+      - "09:30"
+      - "09:40"
+      - "09:50"
+      - "10:00"
+      - "10:10"
+      - "10:20"
+      - "10:30"
+      - "10:40"
+      - "10:50"
+      - "11:00"
+      - "11:10"
+      - "11:20"
+      - "11:30"
+      - "11:40"
+      - "11:50"
+      - "12:00"
+      - "12:10"
+      - "12:20"
+      - "12:30"
+      - "12:40"
+      - "12:50"
+      - "13:00"
+      - "13:10"
+      - "13:20"
+      - "13:30"
+      - "13:40"
+      - "13:50"
+      - "14:00"
+      - "14:10"
+      - "14:20"
+      - "14:30"
+      - "14:40"
+      - "14:50"
+      - "15:00"
+      - "15:10"
+      - "15:20"
+      - "15:30"
+      - "15:40"
+      - "15:50"
+      - "16:00"
+      - "16:10"
+      - "16:20"
+      - "16:30"
+      - "16:40"
+      - "16:50"
+      - "17:00"
+      - "17:10"
+      - "17:20"
+      - "17:30"
+      - "17:40"
+      - "17:50"
+      - "18:00"
+      - "18:10"
+      - "18:20"
+      - "18:30"
+      - "18:40"
+      - "18:50"
+      - "19:00"
+      - "19:10"
+      - "19:20"
+      - "19:30"
+      - "19:40"
+      - "19:50"
+      - "20:00"
+      - "20:10"
+      - "20:20"
+      - "20:30"
+      - "20:40"
+      - "20:50"
+      - "21:00"
+      - "21:10"
+      - "21:20"
+      - "21:30"
+      - "21:40"
+      - "21:50"
+      - "22:00"
+      - "22:10"
+      - "22:20"
+      - "22:30"
+      - "22:40"
+      - "22:50"
+      - "23:00"
+      - "23:10"
+      - "23:20"
+      - "23:30"
+      - "23:40"
+      - "23:50"
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 42
+
+  - platform: template
+    name: "P4 ■ Stop"
+    id: wp_p4_stop
+    icon: "mdi:fire-off"
+    optimistic: true
+    restore_value: false
+    initial_option: "OFF"
+    options:
+      - "OFF"
+      - "00:00"
+      - "00:10"
+      - "00:20"
+      - "00:30"
+      - "00:40"
+      - "00:50"
+      - "01:00"
+      - "01:10"
+      - "01:20"
+      - "01:30"
+      - "01:40"
+      - "01:50"
+      - "02:00"
+      - "02:10"
+      - "02:20"
+      - "02:30"
+      - "02:40"
+      - "02:50"
+      - "03:00"
+      - "03:10"
+      - "03:20"
+      - "03:30"
+      - "03:40"
+      - "03:50"
+      - "04:00"
+      - "04:10"
+      - "04:20"
+      - "04:30"
+      - "04:40"
+      - "04:50"
+      - "05:00"
+      - "05:10"
+      - "05:20"
+      - "05:30"
+      - "05:40"
+      - "05:50"
+      - "06:00"
+      - "06:10"
+      - "06:20"
+      - "06:30"
+      - "06:40"
+      - "06:50"
+      - "07:00"
+      - "07:10"
+      - "07:20"
+      - "07:30"
+      - "07:40"
+      - "07:50"
+      - "08:00"
+      - "08:10"
+      - "08:20"
+      - "08:30"
+      - "08:40"
+      - "08:50"
+      - "09:00"
+      - "09:10"
+      - "09:20"
+      - "09:30"
+      - "09:40"
+      - "09:50"
+      - "10:00"
+      - "10:10"
+      - "10:20"
+      - "10:30"
+      - "10:40"
+      - "10:50"
+      - "11:00"
+      - "11:10"
+      - "11:20"
+      - "11:30"
+      - "11:40"
+      - "11:50"
+      - "12:00"
+      - "12:10"
+      - "12:20"
+      - "12:30"
+      - "12:40"
+      - "12:50"
+      - "13:00"
+      - "13:10"
+      - "13:20"
+      - "13:30"
+      - "13:40"
+      - "13:50"
+      - "14:00"
+      - "14:10"
+      - "14:20"
+      - "14:30"
+      - "14:40"
+      - "14:50"
+      - "15:00"
+      - "15:10"
+      - "15:20"
+      - "15:30"
+      - "15:40"
+      - "15:50"
+      - "16:00"
+      - "16:10"
+      - "16:20"
+      - "16:30"
+      - "16:40"
+      - "16:50"
+      - "17:00"
+      - "17:10"
+      - "17:20"
+      - "17:30"
+      - "17:40"
+      - "17:50"
+      - "18:00"
+      - "18:10"
+      - "18:20"
+      - "18:30"
+      - "18:40"
+      - "18:50"
+      - "19:00"
+      - "19:10"
+      - "19:20"
+      - "19:30"
+      - "19:40"
+      - "19:50"
+      - "20:00"
+      - "20:10"
+      - "20:20"
+      - "20:30"
+      - "20:40"
+      - "20:50"
+      - "21:00"
+      - "21:10"
+      - "21:20"
+      - "21:30"
+      - "21:40"
+      - "21:50"
+      - "22:00"
+      - "22:10"
+      - "22:20"
+      - "22:30"
+      - "22:40"
+      - "22:50"
+      - "23:00"
+      - "23:10"
+      - "23:20"
+      - "23:30"
+      - "23:40"
+      - "23:50"
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 43
+
+  - platform: template
+    name: "P4 📅 Tage"
+    id: wp_p4_days
+    icon: "mdi:calendar-week"
+    optimistic: true
+    restore_value: false
+    initial_option: "Keine Tage"
+    options:
+      - "Täglich"
+      - "Mo-Fr"
+      - "Sa-So"
+      - "Mo-Sa"
+      - "nur Mo"
+      - "nur Di"
+      - "nur Mi"
+      - "nur Do"
+      - "nur Fr"
+      - "nur Sa"
+      - "nur So"
+      - "Keine Tage"
+      - "Individuell (wie im Ofen)"
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 44
+
+
+  - platform: template
+    name: "🌐 Ofenuhr automatisch stellen"
+    id: wp_sync_mode
+    icon: "mdi:web-clock"
+    optimistic: true
+    restore_value: true
+    initial_option: "2x taeglich"
+    options:
+      - "Aus"
+      - "1x taeglich"
+      - "2x taeglich"
+    web_server:
+      sorting_group_id: group_clock
+      sorting_weight: 51
+
+  - platform: template
+    name: "🌐 Stellen ab Abweichung"
+    id: wp_sync_threshold
+    icon: "mdi:timer-sand"
+    optimistic: true
+    restore_value: true
+    initial_option: "2 min"
+    options:
+      - "1 min"
+      - "2 min"
+      - "3 min"
+      - "5 min"
+      - "10 min"
+    web_server:
+      sorting_group_id: group_clock
+      sorting_weight: 51
+
+  - platform: template
+    name: "🌐 Sync-Zeit 1"
+    id: wp_sync_time1
+    icon: "mdi:clock-time-three-outline"
+    optimistic: true
+    restore_value: true
+    initial_option: "03:05"
+    options:
+      - "00:05"
+      - "00:15"
+      - "00:25"
+      - "00:35"
+      - "00:45"
+      - "00:55"
+      - "01:05"
+      - "01:15"
+      - "01:25"
+      - "01:35"
+      - "01:45"
+      - "01:55"
+      - "02:05"
+      - "02:15"
+      - "02:25"
+      - "02:35"
+      - "02:45"
+      - "02:55"
+      - "03:05"
+      - "03:15"
+      - "03:25"
+      - "03:35"
+      - "03:45"
+      - "03:55"
+      - "04:05"
+      - "04:15"
+      - "04:25"
+      - "04:35"
+      - "04:45"
+      - "04:55"
+      - "05:05"
+      - "05:15"
+      - "05:25"
+      - "05:35"
+      - "05:45"
+      - "05:55"
+      - "06:05"
+      - "06:15"
+      - "06:25"
+      - "06:35"
+      - "06:45"
+      - "06:55"
+      - "07:05"
+      - "07:15"
+      - "07:25"
+      - "07:35"
+      - "07:45"
+      - "07:55"
+      - "08:05"
+      - "08:15"
+      - "08:25"
+      - "08:35"
+      - "08:45"
+      - "08:55"
+      - "09:05"
+      - "09:15"
+      - "09:25"
+      - "09:35"
+      - "09:45"
+      - "09:55"
+      - "10:05"
+      - "10:15"
+      - "10:25"
+      - "10:35"
+      - "10:45"
+      - "10:55"
+      - "11:05"
+      - "11:15"
+      - "11:25"
+      - "11:35"
+      - "11:45"
+      - "11:55"
+      - "12:05"
+      - "12:15"
+      - "12:25"
+      - "12:35"
+      - "12:45"
+      - "12:55"
+      - "13:05"
+      - "13:15"
+      - "13:25"
+      - "13:35"
+      - "13:45"
+      - "13:55"
+      - "14:05"
+      - "14:15"
+      - "14:25"
+      - "14:35"
+      - "14:45"
+      - "14:55"
+      - "15:05"
+      - "15:15"
+      - "15:25"
+      - "15:35"
+      - "15:45"
+      - "15:55"
+      - "16:05"
+      - "16:15"
+      - "16:25"
+      - "16:35"
+      - "16:45"
+      - "16:55"
+      - "17:05"
+      - "17:15"
+      - "17:25"
+      - "17:35"
+      - "17:45"
+      - "17:55"
+      - "18:05"
+      - "18:15"
+      - "18:25"
+      - "18:35"
+      - "18:45"
+      - "18:55"
+      - "19:05"
+      - "19:15"
+      - "19:25"
+      - "19:35"
+      - "19:45"
+      - "19:55"
+      - "20:05"
+      - "20:15"
+      - "20:25"
+      - "20:35"
+      - "20:45"
+      - "20:55"
+      - "21:05"
+      - "21:15"
+      - "21:25"
+      - "21:35"
+      - "21:45"
+      - "21:55"
+      - "22:05"
+      - "22:15"
+      - "22:25"
+      - "22:35"
+      - "22:45"
+      - "22:55"
+      - "23:05"
+      - "23:15"
+      - "23:25"
+      - "23:35"
+      - "23:45"
+      - "23:55"
+    web_server:
+      sorting_group_id: group_clock
+      sorting_weight: 52
+
+  - platform: template
+    name: "🌐 Sync-Zeit 2 (nur bei 2x taeglich)"
+    id: wp_sync_time2
+    icon: "mdi:clock-time-nine-outline"
+    optimistic: true
+    restore_value: true
+    initial_option: "15:05"
+    options:
+      - "00:05"
+      - "00:15"
+      - "00:25"
+      - "00:35"
+      - "00:45"
+      - "00:55"
+      - "01:05"
+      - "01:15"
+      - "01:25"
+      - "01:35"
+      - "01:45"
+      - "01:55"
+      - "02:05"
+      - "02:15"
+      - "02:25"
+      - "02:35"
+      - "02:45"
+      - "02:55"
+      - "03:05"
+      - "03:15"
+      - "03:25"
+      - "03:35"
+      - "03:45"
+      - "03:55"
+      - "04:05"
+      - "04:15"
+      - "04:25"
+      - "04:35"
+      - "04:45"
+      - "04:55"
+      - "05:05"
+      - "05:15"
+      - "05:25"
+      - "05:35"
+      - "05:45"
+      - "05:55"
+      - "06:05"
+      - "06:15"
+      - "06:25"
+      - "06:35"
+      - "06:45"
+      - "06:55"
+      - "07:05"
+      - "07:15"
+      - "07:25"
+      - "07:35"
+      - "07:45"
+      - "07:55"
+      - "08:05"
+      - "08:15"
+      - "08:25"
+      - "08:35"
+      - "08:45"
+      - "08:55"
+      - "09:05"
+      - "09:15"
+      - "09:25"
+      - "09:35"
+      - "09:45"
+      - "09:55"
+      - "10:05"
+      - "10:15"
+      - "10:25"
+      - "10:35"
+      - "10:45"
+      - "10:55"
+      - "11:05"
+      - "11:15"
+      - "11:25"
+      - "11:35"
+      - "11:45"
+      - "11:55"
+      - "12:05"
+      - "12:15"
+      - "12:25"
+      - "12:35"
+      - "12:45"
+      - "12:55"
+      - "13:05"
+      - "13:15"
+      - "13:25"
+      - "13:35"
+      - "13:45"
+      - "13:55"
+      - "14:05"
+      - "14:15"
+      - "14:25"
+      - "14:35"
+      - "14:45"
+      - "14:55"
+      - "15:05"
+      - "15:15"
+      - "15:25"
+      - "15:35"
+      - "15:45"
+      - "15:55"
+      - "16:05"
+      - "16:15"
+      - "16:25"
+      - "16:35"
+      - "16:45"
+      - "16:55"
+      - "17:05"
+      - "17:15"
+      - "17:25"
+      - "17:35"
+      - "17:45"
+      - "17:55"
+      - "18:05"
+      - "18:15"
+      - "18:25"
+      - "18:35"
+      - "18:45"
+      - "18:55"
+      - "19:05"
+      - "19:15"
+      - "19:25"
+      - "19:35"
+      - "19:45"
+      - "19:55"
+      - "20:05"
+      - "20:15"
+      - "20:25"
+      - "20:35"
+      - "20:45"
+      - "20:55"
+      - "21:05"
+      - "21:15"
+      - "21:25"
+      - "21:35"
+      - "21:45"
+      - "21:55"
+      - "22:05"
+      - "22:15"
+      - "22:25"
+      - "22:35"
+      - "22:45"
+      - "22:55"
+      - "23:05"
+      - "23:15"
+      - "23:25"
+      - "23:35"
+      - "23:45"
+      - "23:55"
+    web_server:
+      sorting_group_id: group_clock
+      sorting_weight: 53
+
+  - platform: template
+    name: "L1 Tage"
+    id: wp_pw1_days
+    icon: "mdi:calendar-week"
+    optimistic: true
+    restore_value: true
+    initial_option: "Täglich"
+    options:
+      - "Täglich"
+      - "Mo-Fr"
+      - "Sa-So"
+      - "Mo-Sa"
+      - "nur Mo"
+      - "nur Di"
+      - "nur Mi"
+      - "nur Do"
+      - "nur Fr"
+      - "nur Sa"
+      - "nur So"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 12
+
+  - platform: template
+    name: "L1 Zeit"
+    id: wp_pw1_time
+    icon: "mdi:clock-outline"
+    optimistic: true
+    restore_value: true
+    initial_option: "06:00"
+    options:
+      - "00:00"
+      - "00:05"
+      - "00:10"
+      - "00:15"
+      - "00:20"
+      - "00:25"
+      - "00:30"
+      - "00:35"
+      - "00:40"
+      - "00:45"
+      - "00:50"
+      - "00:55"
+      - "01:00"
+      - "01:05"
+      - "01:10"
+      - "01:15"
+      - "01:20"
+      - "01:25"
+      - "01:30"
+      - "01:35"
+      - "01:40"
+      - "01:45"
+      - "01:50"
+      - "01:55"
+      - "02:00"
+      - "02:05"
+      - "02:10"
+      - "02:15"
+      - "02:20"
+      - "02:25"
+      - "02:30"
+      - "02:35"
+      - "02:40"
+      - "02:45"
+      - "02:50"
+      - "02:55"
+      - "03:00"
+      - "03:05"
+      - "03:10"
+      - "03:15"
+      - "03:20"
+      - "03:25"
+      - "03:30"
+      - "03:35"
+      - "03:40"
+      - "03:45"
+      - "03:50"
+      - "03:55"
+      - "04:00"
+      - "04:05"
+      - "04:10"
+      - "04:15"
+      - "04:20"
+      - "04:25"
+      - "04:30"
+      - "04:35"
+      - "04:40"
+      - "04:45"
+      - "04:50"
+      - "04:55"
+      - "05:00"
+      - "05:05"
+      - "05:10"
+      - "05:15"
+      - "05:20"
+      - "05:25"
+      - "05:30"
+      - "05:35"
+      - "05:40"
+      - "05:45"
+      - "05:50"
+      - "05:55"
+      - "06:00"
+      - "06:05"
+      - "06:10"
+      - "06:15"
+      - "06:20"
+      - "06:25"
+      - "06:30"
+      - "06:35"
+      - "06:40"
+      - "06:45"
+      - "06:50"
+      - "06:55"
+      - "07:00"
+      - "07:05"
+      - "07:10"
+      - "07:15"
+      - "07:20"
+      - "07:25"
+      - "07:30"
+      - "07:35"
+      - "07:40"
+      - "07:45"
+      - "07:50"
+      - "07:55"
+      - "08:00"
+      - "08:05"
+      - "08:10"
+      - "08:15"
+      - "08:20"
+      - "08:25"
+      - "08:30"
+      - "08:35"
+      - "08:40"
+      - "08:45"
+      - "08:50"
+      - "08:55"
+      - "09:00"
+      - "09:05"
+      - "09:10"
+      - "09:15"
+      - "09:20"
+      - "09:25"
+      - "09:30"
+      - "09:35"
+      - "09:40"
+      - "09:45"
+      - "09:50"
+      - "09:55"
+      - "10:00"
+      - "10:05"
+      - "10:10"
+      - "10:15"
+      - "10:20"
+      - "10:25"
+      - "10:30"
+      - "10:35"
+      - "10:40"
+      - "10:45"
+      - "10:50"
+      - "10:55"
+      - "11:00"
+      - "11:05"
+      - "11:10"
+      - "11:15"
+      - "11:20"
+      - "11:25"
+      - "11:30"
+      - "11:35"
+      - "11:40"
+      - "11:45"
+      - "11:50"
+      - "11:55"
+      - "12:00"
+      - "12:05"
+      - "12:10"
+      - "12:15"
+      - "12:20"
+      - "12:25"
+      - "12:30"
+      - "12:35"
+      - "12:40"
+      - "12:45"
+      - "12:50"
+      - "12:55"
+      - "13:00"
+      - "13:05"
+      - "13:10"
+      - "13:15"
+      - "13:20"
+      - "13:25"
+      - "13:30"
+      - "13:35"
+      - "13:40"
+      - "13:45"
+      - "13:50"
+      - "13:55"
+      - "14:00"
+      - "14:05"
+      - "14:10"
+      - "14:15"
+      - "14:20"
+      - "14:25"
+      - "14:30"
+      - "14:35"
+      - "14:40"
+      - "14:45"
+      - "14:50"
+      - "14:55"
+      - "15:00"
+      - "15:05"
+      - "15:10"
+      - "15:15"
+      - "15:20"
+      - "15:25"
+      - "15:30"
+      - "15:35"
+      - "15:40"
+      - "15:45"
+      - "15:50"
+      - "15:55"
+      - "16:00"
+      - "16:05"
+      - "16:10"
+      - "16:15"
+      - "16:20"
+      - "16:25"
+      - "16:30"
+      - "16:35"
+      - "16:40"
+      - "16:45"
+      - "16:50"
+      - "16:55"
+      - "17:00"
+      - "17:05"
+      - "17:10"
+      - "17:15"
+      - "17:20"
+      - "17:25"
+      - "17:30"
+      - "17:35"
+      - "17:40"
+      - "17:45"
+      - "17:50"
+      - "17:55"
+      - "18:00"
+      - "18:05"
+      - "18:10"
+      - "18:15"
+      - "18:20"
+      - "18:25"
+      - "18:30"
+      - "18:35"
+      - "18:40"
+      - "18:45"
+      - "18:50"
+      - "18:55"
+      - "19:00"
+      - "19:05"
+      - "19:10"
+      - "19:15"
+      - "19:20"
+      - "19:25"
+      - "19:30"
+      - "19:35"
+      - "19:40"
+      - "19:45"
+      - "19:50"
+      - "19:55"
+      - "20:00"
+      - "20:05"
+      - "20:10"
+      - "20:15"
+      - "20:20"
+      - "20:25"
+      - "20:30"
+      - "20:35"
+      - "20:40"
+      - "20:45"
+      - "20:50"
+      - "20:55"
+      - "21:00"
+      - "21:05"
+      - "21:10"
+      - "21:15"
+      - "21:20"
+      - "21:25"
+      - "21:30"
+      - "21:35"
+      - "21:40"
+      - "21:45"
+      - "21:50"
+      - "21:55"
+      - "22:00"
+      - "22:05"
+      - "22:10"
+      - "22:15"
+      - "22:20"
+      - "22:25"
+      - "22:30"
+      - "22:35"
+      - "22:40"
+      - "22:45"
+      - "22:50"
+      - "22:55"
+      - "23:00"
+      - "23:05"
+      - "23:10"
+      - "23:15"
+      - "23:20"
+      - "23:25"
+      - "23:30"
+      - "23:35"
+      - "23:40"
+      - "23:45"
+      - "23:50"
+      - "23:55"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 13
+
+  - platform: template
+    name: "L1 Power"
+    id: wp_pw1_power
+    icon: "mdi:fire"
+    optimistic: true
+    restore_value: true
+    initial_option: "3"
+    options:
+      - "1"
+      - "2"
+      - "3"
+      - "4"
+      - "5"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 14
+
+  - platform: template
+    name: "L2 Tage"
+    id: wp_pw2_days
+    icon: "mdi:calendar-week"
+    optimistic: true
+    restore_value: true
+    initial_option: "Täglich"
+    options:
+      - "Täglich"
+      - "Mo-Fr"
+      - "Sa-So"
+      - "Mo-Sa"
+      - "nur Mo"
+      - "nur Di"
+      - "nur Mi"
+      - "nur Do"
+      - "nur Fr"
+      - "nur Sa"
+      - "nur So"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 22
+
+  - platform: template
+    name: "L2 Zeit"
+    id: wp_pw2_time
+    icon: "mdi:clock-outline"
+    optimistic: true
+    restore_value: true
+    initial_option: "06:00"
+    options:
+      - "00:00"
+      - "00:05"
+      - "00:10"
+      - "00:15"
+      - "00:20"
+      - "00:25"
+      - "00:30"
+      - "00:35"
+      - "00:40"
+      - "00:45"
+      - "00:50"
+      - "00:55"
+      - "01:00"
+      - "01:05"
+      - "01:10"
+      - "01:15"
+      - "01:20"
+      - "01:25"
+      - "01:30"
+      - "01:35"
+      - "01:40"
+      - "01:45"
+      - "01:50"
+      - "01:55"
+      - "02:00"
+      - "02:05"
+      - "02:10"
+      - "02:15"
+      - "02:20"
+      - "02:25"
+      - "02:30"
+      - "02:35"
+      - "02:40"
+      - "02:45"
+      - "02:50"
+      - "02:55"
+      - "03:00"
+      - "03:05"
+      - "03:10"
+      - "03:15"
+      - "03:20"
+      - "03:25"
+      - "03:30"
+      - "03:35"
+      - "03:40"
+      - "03:45"
+      - "03:50"
+      - "03:55"
+      - "04:00"
+      - "04:05"
+      - "04:10"
+      - "04:15"
+      - "04:20"
+      - "04:25"
+      - "04:30"
+      - "04:35"
+      - "04:40"
+      - "04:45"
+      - "04:50"
+      - "04:55"
+      - "05:00"
+      - "05:05"
+      - "05:10"
+      - "05:15"
+      - "05:20"
+      - "05:25"
+      - "05:30"
+      - "05:35"
+      - "05:40"
+      - "05:45"
+      - "05:50"
+      - "05:55"
+      - "06:00"
+      - "06:05"
+      - "06:10"
+      - "06:15"
+      - "06:20"
+      - "06:25"
+      - "06:30"
+      - "06:35"
+      - "06:40"
+      - "06:45"
+      - "06:50"
+      - "06:55"
+      - "07:00"
+      - "07:05"
+      - "07:10"
+      - "07:15"
+      - "07:20"
+      - "07:25"
+      - "07:30"
+      - "07:35"
+      - "07:40"
+      - "07:45"
+      - "07:50"
+      - "07:55"
+      - "08:00"
+      - "08:05"
+      - "08:10"
+      - "08:15"
+      - "08:20"
+      - "08:25"
+      - "08:30"
+      - "08:35"
+      - "08:40"
+      - "08:45"
+      - "08:50"
+      - "08:55"
+      - "09:00"
+      - "09:05"
+      - "09:10"
+      - "09:15"
+      - "09:20"
+      - "09:25"
+      - "09:30"
+      - "09:35"
+      - "09:40"
+      - "09:45"
+      - "09:50"
+      - "09:55"
+      - "10:00"
+      - "10:05"
+      - "10:10"
+      - "10:15"
+      - "10:20"
+      - "10:25"
+      - "10:30"
+      - "10:35"
+      - "10:40"
+      - "10:45"
+      - "10:50"
+      - "10:55"
+      - "11:00"
+      - "11:05"
+      - "11:10"
+      - "11:15"
+      - "11:20"
+      - "11:25"
+      - "11:30"
+      - "11:35"
+      - "11:40"
+      - "11:45"
+      - "11:50"
+      - "11:55"
+      - "12:00"
+      - "12:05"
+      - "12:10"
+      - "12:15"
+      - "12:20"
+      - "12:25"
+      - "12:30"
+      - "12:35"
+      - "12:40"
+      - "12:45"
+      - "12:50"
+      - "12:55"
+      - "13:00"
+      - "13:05"
+      - "13:10"
+      - "13:15"
+      - "13:20"
+      - "13:25"
+      - "13:30"
+      - "13:35"
+      - "13:40"
+      - "13:45"
+      - "13:50"
+      - "13:55"
+      - "14:00"
+      - "14:05"
+      - "14:10"
+      - "14:15"
+      - "14:20"
+      - "14:25"
+      - "14:30"
+      - "14:35"
+      - "14:40"
+      - "14:45"
+      - "14:50"
+      - "14:55"
+      - "15:00"
+      - "15:05"
+      - "15:10"
+      - "15:15"
+      - "15:20"
+      - "15:25"
+      - "15:30"
+      - "15:35"
+      - "15:40"
+      - "15:45"
+      - "15:50"
+      - "15:55"
+      - "16:00"
+      - "16:05"
+      - "16:10"
+      - "16:15"
+      - "16:20"
+      - "16:25"
+      - "16:30"
+      - "16:35"
+      - "16:40"
+      - "16:45"
+      - "16:50"
+      - "16:55"
+      - "17:00"
+      - "17:05"
+      - "17:10"
+      - "17:15"
+      - "17:20"
+      - "17:25"
+      - "17:30"
+      - "17:35"
+      - "17:40"
+      - "17:45"
+      - "17:50"
+      - "17:55"
+      - "18:00"
+      - "18:05"
+      - "18:10"
+      - "18:15"
+      - "18:20"
+      - "18:25"
+      - "18:30"
+      - "18:35"
+      - "18:40"
+      - "18:45"
+      - "18:50"
+      - "18:55"
+      - "19:00"
+      - "19:05"
+      - "19:10"
+      - "19:15"
+      - "19:20"
+      - "19:25"
+      - "19:30"
+      - "19:35"
+      - "19:40"
+      - "19:45"
+      - "19:50"
+      - "19:55"
+      - "20:00"
+      - "20:05"
+      - "20:10"
+      - "20:15"
+      - "20:20"
+      - "20:25"
+      - "20:30"
+      - "20:35"
+      - "20:40"
+      - "20:45"
+      - "20:50"
+      - "20:55"
+      - "21:00"
+      - "21:05"
+      - "21:10"
+      - "21:15"
+      - "21:20"
+      - "21:25"
+      - "21:30"
+      - "21:35"
+      - "21:40"
+      - "21:45"
+      - "21:50"
+      - "21:55"
+      - "22:00"
+      - "22:05"
+      - "22:10"
+      - "22:15"
+      - "22:20"
+      - "22:25"
+      - "22:30"
+      - "22:35"
+      - "22:40"
+      - "22:45"
+      - "22:50"
+      - "22:55"
+      - "23:00"
+      - "23:05"
+      - "23:10"
+      - "23:15"
+      - "23:20"
+      - "23:25"
+      - "23:30"
+      - "23:35"
+      - "23:40"
+      - "23:45"
+      - "23:50"
+      - "23:55"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 23
+
+  - platform: template
+    name: "L2 Power"
+    id: wp_pw2_power
+    icon: "mdi:fire"
+    optimistic: true
+    restore_value: true
+    initial_option: "3"
+    options:
+      - "1"
+      - "2"
+      - "3"
+      - "4"
+      - "5"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 24
+
+  - platform: template
+    name: "L3 Tage"
+    id: wp_pw3_days
+    icon: "mdi:calendar-week"
+    optimistic: true
+    restore_value: true
+    initial_option: "Täglich"
+    options:
+      - "Täglich"
+      - "Mo-Fr"
+      - "Sa-So"
+      - "Mo-Sa"
+      - "nur Mo"
+      - "nur Di"
+      - "nur Mi"
+      - "nur Do"
+      - "nur Fr"
+      - "nur Sa"
+      - "nur So"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 32
+
+  - platform: template
+    name: "L3 Zeit"
+    id: wp_pw3_time
+    icon: "mdi:clock-outline"
+    optimistic: true
+    restore_value: true
+    initial_option: "06:00"
+    options:
+      - "00:00"
+      - "00:05"
+      - "00:10"
+      - "00:15"
+      - "00:20"
+      - "00:25"
+      - "00:30"
+      - "00:35"
+      - "00:40"
+      - "00:45"
+      - "00:50"
+      - "00:55"
+      - "01:00"
+      - "01:05"
+      - "01:10"
+      - "01:15"
+      - "01:20"
+      - "01:25"
+      - "01:30"
+      - "01:35"
+      - "01:40"
+      - "01:45"
+      - "01:50"
+      - "01:55"
+      - "02:00"
+      - "02:05"
+      - "02:10"
+      - "02:15"
+      - "02:20"
+      - "02:25"
+      - "02:30"
+      - "02:35"
+      - "02:40"
+      - "02:45"
+      - "02:50"
+      - "02:55"
+      - "03:00"
+      - "03:05"
+      - "03:10"
+      - "03:15"
+      - "03:20"
+      - "03:25"
+      - "03:30"
+      - "03:35"
+      - "03:40"
+      - "03:45"
+      - "03:50"
+      - "03:55"
+      - "04:00"
+      - "04:05"
+      - "04:10"
+      - "04:15"
+      - "04:20"
+      - "04:25"
+      - "04:30"
+      - "04:35"
+      - "04:40"
+      - "04:45"
+      - "04:50"
+      - "04:55"
+      - "05:00"
+      - "05:05"
+      - "05:10"
+      - "05:15"
+      - "05:20"
+      - "05:25"
+      - "05:30"
+      - "05:35"
+      - "05:40"
+      - "05:45"
+      - "05:50"
+      - "05:55"
+      - "06:00"
+      - "06:05"
+      - "06:10"
+      - "06:15"
+      - "06:20"
+      - "06:25"
+      - "06:30"
+      - "06:35"
+      - "06:40"
+      - "06:45"
+      - "06:50"
+      - "06:55"
+      - "07:00"
+      - "07:05"
+      - "07:10"
+      - "07:15"
+      - "07:20"
+      - "07:25"
+      - "07:30"
+      - "07:35"
+      - "07:40"
+      - "07:45"
+      - "07:50"
+      - "07:55"
+      - "08:00"
+      - "08:05"
+      - "08:10"
+      - "08:15"
+      - "08:20"
+      - "08:25"
+      - "08:30"
+      - "08:35"
+      - "08:40"
+      - "08:45"
+      - "08:50"
+      - "08:55"
+      - "09:00"
+      - "09:05"
+      - "09:10"
+      - "09:15"
+      - "09:20"
+      - "09:25"
+      - "09:30"
+      - "09:35"
+      - "09:40"
+      - "09:45"
+      - "09:50"
+      - "09:55"
+      - "10:00"
+      - "10:05"
+      - "10:10"
+      - "10:15"
+      - "10:20"
+      - "10:25"
+      - "10:30"
+      - "10:35"
+      - "10:40"
+      - "10:45"
+      - "10:50"
+      - "10:55"
+      - "11:00"
+      - "11:05"
+      - "11:10"
+      - "11:15"
+      - "11:20"
+      - "11:25"
+      - "11:30"
+      - "11:35"
+      - "11:40"
+      - "11:45"
+      - "11:50"
+      - "11:55"
+      - "12:00"
+      - "12:05"
+      - "12:10"
+      - "12:15"
+      - "12:20"
+      - "12:25"
+      - "12:30"
+      - "12:35"
+      - "12:40"
+      - "12:45"
+      - "12:50"
+      - "12:55"
+      - "13:00"
+      - "13:05"
+      - "13:10"
+      - "13:15"
+      - "13:20"
+      - "13:25"
+      - "13:30"
+      - "13:35"
+      - "13:40"
+      - "13:45"
+      - "13:50"
+      - "13:55"
+      - "14:00"
+      - "14:05"
+      - "14:10"
+      - "14:15"
+      - "14:20"
+      - "14:25"
+      - "14:30"
+      - "14:35"
+      - "14:40"
+      - "14:45"
+      - "14:50"
+      - "14:55"
+      - "15:00"
+      - "15:05"
+      - "15:10"
+      - "15:15"
+      - "15:20"
+      - "15:25"
+      - "15:30"
+      - "15:35"
+      - "15:40"
+      - "15:45"
+      - "15:50"
+      - "15:55"
+      - "16:00"
+      - "16:05"
+      - "16:10"
+      - "16:15"
+      - "16:20"
+      - "16:25"
+      - "16:30"
+      - "16:35"
+      - "16:40"
+      - "16:45"
+      - "16:50"
+      - "16:55"
+      - "17:00"
+      - "17:05"
+      - "17:10"
+      - "17:15"
+      - "17:20"
+      - "17:25"
+      - "17:30"
+      - "17:35"
+      - "17:40"
+      - "17:45"
+      - "17:50"
+      - "17:55"
+      - "18:00"
+      - "18:05"
+      - "18:10"
+      - "18:15"
+      - "18:20"
+      - "18:25"
+      - "18:30"
+      - "18:35"
+      - "18:40"
+      - "18:45"
+      - "18:50"
+      - "18:55"
+      - "19:00"
+      - "19:05"
+      - "19:10"
+      - "19:15"
+      - "19:20"
+      - "19:25"
+      - "19:30"
+      - "19:35"
+      - "19:40"
+      - "19:45"
+      - "19:50"
+      - "19:55"
+      - "20:00"
+      - "20:05"
+      - "20:10"
+      - "20:15"
+      - "20:20"
+      - "20:25"
+      - "20:30"
+      - "20:35"
+      - "20:40"
+      - "20:45"
+      - "20:50"
+      - "20:55"
+      - "21:00"
+      - "21:05"
+      - "21:10"
+      - "21:15"
+      - "21:20"
+      - "21:25"
+      - "21:30"
+      - "21:35"
+      - "21:40"
+      - "21:45"
+      - "21:50"
+      - "21:55"
+      - "22:00"
+      - "22:05"
+      - "22:10"
+      - "22:15"
+      - "22:20"
+      - "22:25"
+      - "22:30"
+      - "22:35"
+      - "22:40"
+      - "22:45"
+      - "22:50"
+      - "22:55"
+      - "23:00"
+      - "23:05"
+      - "23:10"
+      - "23:15"
+      - "23:20"
+      - "23:25"
+      - "23:30"
+      - "23:35"
+      - "23:40"
+      - "23:45"
+      - "23:50"
+      - "23:55"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 33
+
+  - platform: template
+    name: "L3 Power"
+    id: wp_pw3_power
+    icon: "mdi:fire"
+    optimistic: true
+    restore_value: true
+    initial_option: "3"
+    options:
+      - "1"
+      - "2"
+      - "3"
+      - "4"
+      - "5"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 34
+
+  - platform: template
+    name: "L4 Tage"
+    id: wp_pw4_days
+    icon: "mdi:calendar-week"
+    optimistic: true
+    restore_value: true
+    initial_option: "Täglich"
+    options:
+      - "Täglich"
+      - "Mo-Fr"
+      - "Sa-So"
+      - "Mo-Sa"
+      - "nur Mo"
+      - "nur Di"
+      - "nur Mi"
+      - "nur Do"
+      - "nur Fr"
+      - "nur Sa"
+      - "nur So"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 42
+
+  - platform: template
+    name: "L4 Zeit"
+    id: wp_pw4_time
+    icon: "mdi:clock-outline"
+    optimistic: true
+    restore_value: true
+    initial_option: "06:00"
+    options:
+      - "00:00"
+      - "00:05"
+      - "00:10"
+      - "00:15"
+      - "00:20"
+      - "00:25"
+      - "00:30"
+      - "00:35"
+      - "00:40"
+      - "00:45"
+      - "00:50"
+      - "00:55"
+      - "01:00"
+      - "01:05"
+      - "01:10"
+      - "01:15"
+      - "01:20"
+      - "01:25"
+      - "01:30"
+      - "01:35"
+      - "01:40"
+      - "01:45"
+      - "01:50"
+      - "01:55"
+      - "02:00"
+      - "02:05"
+      - "02:10"
+      - "02:15"
+      - "02:20"
+      - "02:25"
+      - "02:30"
+      - "02:35"
+      - "02:40"
+      - "02:45"
+      - "02:50"
+      - "02:55"
+      - "03:00"
+      - "03:05"
+      - "03:10"
+      - "03:15"
+      - "03:20"
+      - "03:25"
+      - "03:30"
+      - "03:35"
+      - "03:40"
+      - "03:45"
+      - "03:50"
+      - "03:55"
+      - "04:00"
+      - "04:05"
+      - "04:10"
+      - "04:15"
+      - "04:20"
+      - "04:25"
+      - "04:30"
+      - "04:35"
+      - "04:40"
+      - "04:45"
+      - "04:50"
+      - "04:55"
+      - "05:00"
+      - "05:05"
+      - "05:10"
+      - "05:15"
+      - "05:20"
+      - "05:25"
+      - "05:30"
+      - "05:35"
+      - "05:40"
+      - "05:45"
+      - "05:50"
+      - "05:55"
+      - "06:00"
+      - "06:05"
+      - "06:10"
+      - "06:15"
+      - "06:20"
+      - "06:25"
+      - "06:30"
+      - "06:35"
+      - "06:40"
+      - "06:45"
+      - "06:50"
+      - "06:55"
+      - "07:00"
+      - "07:05"
+      - "07:10"
+      - "07:15"
+      - "07:20"
+      - "07:25"
+      - "07:30"
+      - "07:35"
+      - "07:40"
+      - "07:45"
+      - "07:50"
+      - "07:55"
+      - "08:00"
+      - "08:05"
+      - "08:10"
+      - "08:15"
+      - "08:20"
+      - "08:25"
+      - "08:30"
+      - "08:35"
+      - "08:40"
+      - "08:45"
+      - "08:50"
+      - "08:55"
+      - "09:00"
+      - "09:05"
+      - "09:10"
+      - "09:15"
+      - "09:20"
+      - "09:25"
+      - "09:30"
+      - "09:35"
+      - "09:40"
+      - "09:45"
+      - "09:50"
+      - "09:55"
+      - "10:00"
+      - "10:05"
+      - "10:10"
+      - "10:15"
+      - "10:20"
+      - "10:25"
+      - "10:30"
+      - "10:35"
+      - "10:40"
+      - "10:45"
+      - "10:50"
+      - "10:55"
+      - "11:00"
+      - "11:05"
+      - "11:10"
+      - "11:15"
+      - "11:20"
+      - "11:25"
+      - "11:30"
+      - "11:35"
+      - "11:40"
+      - "11:45"
+      - "11:50"
+      - "11:55"
+      - "12:00"
+      - "12:05"
+      - "12:10"
+      - "12:15"
+      - "12:20"
+      - "12:25"
+      - "12:30"
+      - "12:35"
+      - "12:40"
+      - "12:45"
+      - "12:50"
+      - "12:55"
+      - "13:00"
+      - "13:05"
+      - "13:10"
+      - "13:15"
+      - "13:20"
+      - "13:25"
+      - "13:30"
+      - "13:35"
+      - "13:40"
+      - "13:45"
+      - "13:50"
+      - "13:55"
+      - "14:00"
+      - "14:05"
+      - "14:10"
+      - "14:15"
+      - "14:20"
+      - "14:25"
+      - "14:30"
+      - "14:35"
+      - "14:40"
+      - "14:45"
+      - "14:50"
+      - "14:55"
+      - "15:00"
+      - "15:05"
+      - "15:10"
+      - "15:15"
+      - "15:20"
+      - "15:25"
+      - "15:30"
+      - "15:35"
+      - "15:40"
+      - "15:45"
+      - "15:50"
+      - "15:55"
+      - "16:00"
+      - "16:05"
+      - "16:10"
+      - "16:15"
+      - "16:20"
+      - "16:25"
+      - "16:30"
+      - "16:35"
+      - "16:40"
+      - "16:45"
+      - "16:50"
+      - "16:55"
+      - "17:00"
+      - "17:05"
+      - "17:10"
+      - "17:15"
+      - "17:20"
+      - "17:25"
+      - "17:30"
+      - "17:35"
+      - "17:40"
+      - "17:45"
+      - "17:50"
+      - "17:55"
+      - "18:00"
+      - "18:05"
+      - "18:10"
+      - "18:15"
+      - "18:20"
+      - "18:25"
+      - "18:30"
+      - "18:35"
+      - "18:40"
+      - "18:45"
+      - "18:50"
+      - "18:55"
+      - "19:00"
+      - "19:05"
+      - "19:10"
+      - "19:15"
+      - "19:20"
+      - "19:25"
+      - "19:30"
+      - "19:35"
+      - "19:40"
+      - "19:45"
+      - "19:50"
+      - "19:55"
+      - "20:00"
+      - "20:05"
+      - "20:10"
+      - "20:15"
+      - "20:20"
+      - "20:25"
+      - "20:30"
+      - "20:35"
+      - "20:40"
+      - "20:45"
+      - "20:50"
+      - "20:55"
+      - "21:00"
+      - "21:05"
+      - "21:10"
+      - "21:15"
+      - "21:20"
+      - "21:25"
+      - "21:30"
+      - "21:35"
+      - "21:40"
+      - "21:45"
+      - "21:50"
+      - "21:55"
+      - "22:00"
+      - "22:05"
+      - "22:10"
+      - "22:15"
+      - "22:20"
+      - "22:25"
+      - "22:30"
+      - "22:35"
+      - "22:40"
+      - "22:45"
+      - "22:50"
+      - "22:55"
+      - "23:00"
+      - "23:05"
+      - "23:10"
+      - "23:15"
+      - "23:20"
+      - "23:25"
+      - "23:30"
+      - "23:35"
+      - "23:40"
+      - "23:45"
+      - "23:50"
+      - "23:55"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 43
+
+  - platform: template
+    name: "L4 Power"
+    id: wp_pw4_power
+    icon: "mdi:fire"
+    optimistic: true
+    restore_value: true
+    initial_option: "3"
+    options:
+      - "1"
+      - "2"
+      - "3"
+      - "4"
+      - "5"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 44
+
+  - platform: template
+    name: "L5 Tage"
+    id: wp_pw5_days
+    icon: "mdi:calendar-week"
+    optimistic: true
+    restore_value: true
+    initial_option: "Täglich"
+    options:
+      - "Täglich"
+      - "Mo-Fr"
+      - "Sa-So"
+      - "Mo-Sa"
+      - "nur Mo"
+      - "nur Di"
+      - "nur Mi"
+      - "nur Do"
+      - "nur Fr"
+      - "nur Sa"
+      - "nur So"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 52
+
+  - platform: template
+    name: "L5 Zeit"
+    id: wp_pw5_time
+    icon: "mdi:clock-outline"
+    optimistic: true
+    restore_value: true
+    initial_option: "06:00"
+    options:
+      - "00:00"
+      - "00:05"
+      - "00:10"
+      - "00:15"
+      - "00:20"
+      - "00:25"
+      - "00:30"
+      - "00:35"
+      - "00:40"
+      - "00:45"
+      - "00:50"
+      - "00:55"
+      - "01:00"
+      - "01:05"
+      - "01:10"
+      - "01:15"
+      - "01:20"
+      - "01:25"
+      - "01:30"
+      - "01:35"
+      - "01:40"
+      - "01:45"
+      - "01:50"
+      - "01:55"
+      - "02:00"
+      - "02:05"
+      - "02:10"
+      - "02:15"
+      - "02:20"
+      - "02:25"
+      - "02:30"
+      - "02:35"
+      - "02:40"
+      - "02:45"
+      - "02:50"
+      - "02:55"
+      - "03:00"
+      - "03:05"
+      - "03:10"
+      - "03:15"
+      - "03:20"
+      - "03:25"
+      - "03:30"
+      - "03:35"
+      - "03:40"
+      - "03:45"
+      - "03:50"
+      - "03:55"
+      - "04:00"
+      - "04:05"
+      - "04:10"
+      - "04:15"
+      - "04:20"
+      - "04:25"
+      - "04:30"
+      - "04:35"
+      - "04:40"
+      - "04:45"
+      - "04:50"
+      - "04:55"
+      - "05:00"
+      - "05:05"
+      - "05:10"
+      - "05:15"
+      - "05:20"
+      - "05:25"
+      - "05:30"
+      - "05:35"
+      - "05:40"
+      - "05:45"
+      - "05:50"
+      - "05:55"
+      - "06:00"
+      - "06:05"
+      - "06:10"
+      - "06:15"
+      - "06:20"
+      - "06:25"
+      - "06:30"
+      - "06:35"
+      - "06:40"
+      - "06:45"
+      - "06:50"
+      - "06:55"
+      - "07:00"
+      - "07:05"
+      - "07:10"
+      - "07:15"
+      - "07:20"
+      - "07:25"
+      - "07:30"
+      - "07:35"
+      - "07:40"
+      - "07:45"
+      - "07:50"
+      - "07:55"
+      - "08:00"
+      - "08:05"
+      - "08:10"
+      - "08:15"
+      - "08:20"
+      - "08:25"
+      - "08:30"
+      - "08:35"
+      - "08:40"
+      - "08:45"
+      - "08:50"
+      - "08:55"
+      - "09:00"
+      - "09:05"
+      - "09:10"
+      - "09:15"
+      - "09:20"
+      - "09:25"
+      - "09:30"
+      - "09:35"
+      - "09:40"
+      - "09:45"
+      - "09:50"
+      - "09:55"
+      - "10:00"
+      - "10:05"
+      - "10:10"
+      - "10:15"
+      - "10:20"
+      - "10:25"
+      - "10:30"
+      - "10:35"
+      - "10:40"
+      - "10:45"
+      - "10:50"
+      - "10:55"
+      - "11:00"
+      - "11:05"
+      - "11:10"
+      - "11:15"
+      - "11:20"
+      - "11:25"
+      - "11:30"
+      - "11:35"
+      - "11:40"
+      - "11:45"
+      - "11:50"
+      - "11:55"
+      - "12:00"
+      - "12:05"
+      - "12:10"
+      - "12:15"
+      - "12:20"
+      - "12:25"
+      - "12:30"
+      - "12:35"
+      - "12:40"
+      - "12:45"
+      - "12:50"
+      - "12:55"
+      - "13:00"
+      - "13:05"
+      - "13:10"
+      - "13:15"
+      - "13:20"
+      - "13:25"
+      - "13:30"
+      - "13:35"
+      - "13:40"
+      - "13:45"
+      - "13:50"
+      - "13:55"
+      - "14:00"
+      - "14:05"
+      - "14:10"
+      - "14:15"
+      - "14:20"
+      - "14:25"
+      - "14:30"
+      - "14:35"
+      - "14:40"
+      - "14:45"
+      - "14:50"
+      - "14:55"
+      - "15:00"
+      - "15:05"
+      - "15:10"
+      - "15:15"
+      - "15:20"
+      - "15:25"
+      - "15:30"
+      - "15:35"
+      - "15:40"
+      - "15:45"
+      - "15:50"
+      - "15:55"
+      - "16:00"
+      - "16:05"
+      - "16:10"
+      - "16:15"
+      - "16:20"
+      - "16:25"
+      - "16:30"
+      - "16:35"
+      - "16:40"
+      - "16:45"
+      - "16:50"
+      - "16:55"
+      - "17:00"
+      - "17:05"
+      - "17:10"
+      - "17:15"
+      - "17:20"
+      - "17:25"
+      - "17:30"
+      - "17:35"
+      - "17:40"
+      - "17:45"
+      - "17:50"
+      - "17:55"
+      - "18:00"
+      - "18:05"
+      - "18:10"
+      - "18:15"
+      - "18:20"
+      - "18:25"
+      - "18:30"
+      - "18:35"
+      - "18:40"
+      - "18:45"
+      - "18:50"
+      - "18:55"
+      - "19:00"
+      - "19:05"
+      - "19:10"
+      - "19:15"
+      - "19:20"
+      - "19:25"
+      - "19:30"
+      - "19:35"
+      - "19:40"
+      - "19:45"
+      - "19:50"
+      - "19:55"
+      - "20:00"
+      - "20:05"
+      - "20:10"
+      - "20:15"
+      - "20:20"
+      - "20:25"
+      - "20:30"
+      - "20:35"
+      - "20:40"
+      - "20:45"
+      - "20:50"
+      - "20:55"
+      - "21:00"
+      - "21:05"
+      - "21:10"
+      - "21:15"
+      - "21:20"
+      - "21:25"
+      - "21:30"
+      - "21:35"
+      - "21:40"
+      - "21:45"
+      - "21:50"
+      - "21:55"
+      - "22:00"
+      - "22:05"
+      - "22:10"
+      - "22:15"
+      - "22:20"
+      - "22:25"
+      - "22:30"
+      - "22:35"
+      - "22:40"
+      - "22:45"
+      - "22:50"
+      - "22:55"
+      - "23:00"
+      - "23:05"
+      - "23:10"
+      - "23:15"
+      - "23:20"
+      - "23:25"
+      - "23:30"
+      - "23:35"
+      - "23:40"
+      - "23:45"
+      - "23:50"
+      - "23:55"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 53
+
+  - platform: template
+    name: "L5 Power"
+    id: wp_pw5_power
+    icon: "mdi:fire"
+    optimistic: true
+    restore_value: true
+    initial_option: "3"
+    options:
+      - "1"
+      - "2"
+      - "3"
+      - "4"
+      - "5"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 54
+
+  - platform: template
+    name: "L6 Tage"
+    id: wp_pw6_days
+    icon: "mdi:calendar-week"
+    optimistic: true
+    restore_value: true
+    initial_option: "Täglich"
+    options:
+      - "Täglich"
+      - "Mo-Fr"
+      - "Sa-So"
+      - "Mo-Sa"
+      - "nur Mo"
+      - "nur Di"
+      - "nur Mi"
+      - "nur Do"
+      - "nur Fr"
+      - "nur Sa"
+      - "nur So"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 62
+
+  - platform: template
+    name: "L6 Zeit"
+    id: wp_pw6_time
+    icon: "mdi:clock-outline"
+    optimistic: true
+    restore_value: true
+    initial_option: "06:00"
+    options:
+      - "00:00"
+      - "00:05"
+      - "00:10"
+      - "00:15"
+      - "00:20"
+      - "00:25"
+      - "00:30"
+      - "00:35"
+      - "00:40"
+      - "00:45"
+      - "00:50"
+      - "00:55"
+      - "01:00"
+      - "01:05"
+      - "01:10"
+      - "01:15"
+      - "01:20"
+      - "01:25"
+      - "01:30"
+      - "01:35"
+      - "01:40"
+      - "01:45"
+      - "01:50"
+      - "01:55"
+      - "02:00"
+      - "02:05"
+      - "02:10"
+      - "02:15"
+      - "02:20"
+      - "02:25"
+      - "02:30"
+      - "02:35"
+      - "02:40"
+      - "02:45"
+      - "02:50"
+      - "02:55"
+      - "03:00"
+      - "03:05"
+      - "03:10"
+      - "03:15"
+      - "03:20"
+      - "03:25"
+      - "03:30"
+      - "03:35"
+      - "03:40"
+      - "03:45"
+      - "03:50"
+      - "03:55"
+      - "04:00"
+      - "04:05"
+      - "04:10"
+      - "04:15"
+      - "04:20"
+      - "04:25"
+      - "04:30"
+      - "04:35"
+      - "04:40"
+      - "04:45"
+      - "04:50"
+      - "04:55"
+      - "05:00"
+      - "05:05"
+      - "05:10"
+      - "05:15"
+      - "05:20"
+      - "05:25"
+      - "05:30"
+      - "05:35"
+      - "05:40"
+      - "05:45"
+      - "05:50"
+      - "05:55"
+      - "06:00"
+      - "06:05"
+      - "06:10"
+      - "06:15"
+      - "06:20"
+      - "06:25"
+      - "06:30"
+      - "06:35"
+      - "06:40"
+      - "06:45"
+      - "06:50"
+      - "06:55"
+      - "07:00"
+      - "07:05"
+      - "07:10"
+      - "07:15"
+      - "07:20"
+      - "07:25"
+      - "07:30"
+      - "07:35"
+      - "07:40"
+      - "07:45"
+      - "07:50"
+      - "07:55"
+      - "08:00"
+      - "08:05"
+      - "08:10"
+      - "08:15"
+      - "08:20"
+      - "08:25"
+      - "08:30"
+      - "08:35"
+      - "08:40"
+      - "08:45"
+      - "08:50"
+      - "08:55"
+      - "09:00"
+      - "09:05"
+      - "09:10"
+      - "09:15"
+      - "09:20"
+      - "09:25"
+      - "09:30"
+      - "09:35"
+      - "09:40"
+      - "09:45"
+      - "09:50"
+      - "09:55"
+      - "10:00"
+      - "10:05"
+      - "10:10"
+      - "10:15"
+      - "10:20"
+      - "10:25"
+      - "10:30"
+      - "10:35"
+      - "10:40"
+      - "10:45"
+      - "10:50"
+      - "10:55"
+      - "11:00"
+      - "11:05"
+      - "11:10"
+      - "11:15"
+      - "11:20"
+      - "11:25"
+      - "11:30"
+      - "11:35"
+      - "11:40"
+      - "11:45"
+      - "11:50"
+      - "11:55"
+      - "12:00"
+      - "12:05"
+      - "12:10"
+      - "12:15"
+      - "12:20"
+      - "12:25"
+      - "12:30"
+      - "12:35"
+      - "12:40"
+      - "12:45"
+      - "12:50"
+      - "12:55"
+      - "13:00"
+      - "13:05"
+      - "13:10"
+      - "13:15"
+      - "13:20"
+      - "13:25"
+      - "13:30"
+      - "13:35"
+      - "13:40"
+      - "13:45"
+      - "13:50"
+      - "13:55"
+      - "14:00"
+      - "14:05"
+      - "14:10"
+      - "14:15"
+      - "14:20"
+      - "14:25"
+      - "14:30"
+      - "14:35"
+      - "14:40"
+      - "14:45"
+      - "14:50"
+      - "14:55"
+      - "15:00"
+      - "15:05"
+      - "15:10"
+      - "15:15"
+      - "15:20"
+      - "15:25"
+      - "15:30"
+      - "15:35"
+      - "15:40"
+      - "15:45"
+      - "15:50"
+      - "15:55"
+      - "16:00"
+      - "16:05"
+      - "16:10"
+      - "16:15"
+      - "16:20"
+      - "16:25"
+      - "16:30"
+      - "16:35"
+      - "16:40"
+      - "16:45"
+      - "16:50"
+      - "16:55"
+      - "17:00"
+      - "17:05"
+      - "17:10"
+      - "17:15"
+      - "17:20"
+      - "17:25"
+      - "17:30"
+      - "17:35"
+      - "17:40"
+      - "17:45"
+      - "17:50"
+      - "17:55"
+      - "18:00"
+      - "18:05"
+      - "18:10"
+      - "18:15"
+      - "18:20"
+      - "18:25"
+      - "18:30"
+      - "18:35"
+      - "18:40"
+      - "18:45"
+      - "18:50"
+      - "18:55"
+      - "19:00"
+      - "19:05"
+      - "19:10"
+      - "19:15"
+      - "19:20"
+      - "19:25"
+      - "19:30"
+      - "19:35"
+      - "19:40"
+      - "19:45"
+      - "19:50"
+      - "19:55"
+      - "20:00"
+      - "20:05"
+      - "20:10"
+      - "20:15"
+      - "20:20"
+      - "20:25"
+      - "20:30"
+      - "20:35"
+      - "20:40"
+      - "20:45"
+      - "20:50"
+      - "20:55"
+      - "21:00"
+      - "21:05"
+      - "21:10"
+      - "21:15"
+      - "21:20"
+      - "21:25"
+      - "21:30"
+      - "21:35"
+      - "21:40"
+      - "21:45"
+      - "21:50"
+      - "21:55"
+      - "22:00"
+      - "22:05"
+      - "22:10"
+      - "22:15"
+      - "22:20"
+      - "22:25"
+      - "22:30"
+      - "22:35"
+      - "22:40"
+      - "22:45"
+      - "22:50"
+      - "22:55"
+      - "23:00"
+      - "23:05"
+      - "23:10"
+      - "23:15"
+      - "23:20"
+      - "23:25"
+      - "23:30"
+      - "23:35"
+      - "23:40"
+      - "23:45"
+      - "23:50"
+      - "23:55"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 63
+
+  - platform: template
+    name: "L6 Power"
+    id: wp_pw6_power
+    icon: "mdi:fire"
+    optimistic: true
+    restore_value: true
+    initial_option: "3"
+    options:
+      - "1"
+      - "2"
+      - "3"
+      - "4"
+      - "5"
+    web_server:
+      sorting_group_id: group_leistung
+      sorting_weight: 64
+
+
+button:
+  - platform: template
+    name: "🌐 OFENUHR JETZT MIT INTERNET STELLEN"
+    id: wp_sync_now
+    icon: "mdi:clock-check"
+    web_server:
+      sorting_group_id: group_clock
+      sorting_weight: 54
+    on_press:
+      - lambda: |-
+          id(wp_sync_manual) = true;
+          id(wp_sync_status).publish_state("⏳ Wird zur naechsten vollen Minute gestellt...");
+
+  - platform: template
+    name: "🔄 NEU AUS OFEN LESEN"
+    id: wp_btn_reload
+    icon: "mdi:refresh"
+    web_server:
+      sorting_group_id: group_wochenplan
+      sorting_weight: 90
+    on_press:
+      - script.execute: wp_read
+
+  - platform: template
+    name: "STATUS-LOG LOESCHEN"
+    id: wp_slog_clear
+    icon: "mdi:delete-sweep"
+    web_server:
+      sorting_group_id: group_statuslog
+      sorting_weight: 1
+    on_press:
+      - lambda: |-
+          id(wp_slog).clear();
+          id(wp_slog1).publish_state("🗑️ Log geloescht");
+          id(wp_slog2).publish_state("-");
+          id(wp_slog3).publish_state("-");
+          id(wp_slog4).publish_state("-");
+          id(wp_slog5).publish_state("-");
+          id(wp_slog6).publish_state("-");
+          id(wp_slog7).publish_state("-");
+          id(wp_slog8).publish_state("-");
+          id(wp_slog9).publish_state("-");
+          id(wp_slog10).publish_state("-");
+          ESP_LOGI("ofenstatus", "Status-Log geloescht");
+
+script:
+  # ==========================================================
+  # ALLES LESEN: 4 Programme (je 9 Bytes) + B8..BC (5 Bytes) = 41
+  # ==========================================================
+  - id: wp_read
+    mode: single
+    then:
+      - if:
+          condition:
+            lambda: |-
+              return !id(wp_busy);
+          then:
+            - wait_until:
+                condition:
+                  lambda: |-
+                    return !id(scanner_active) &&
+                           !id(scanner_preparing) &&
+                           !id(scanner_dump_active) &&
+                           !id(clock_read_preparing) &&
+                           !id(clock_read_active) &&
+                           !id(wp_read_active);
+                timeout: 20s
+      - if:
+          condition:
+            lambda: |-
+              return id(wp_busy) ||
+                     (!id(scanner_active) &&
+                           !id(scanner_preparing) &&
+                           !id(scanner_dump_active) &&
+                           !id(clock_read_preparing) &&
+                           !id(clock_read_active) &&
+                           !id(wp_read_active));
+          then:
+            - lambda: |-
+                // Eingabeschutz: Stand des Web-UI merken (bei Aufruf aus
+                // wp_write wurde der Stand schon beim Schreiben gemerkt).
+                const bool from_write = id(wp_busy);
+                if (!from_write) {
+                  if (id(wp_loaded_valid)) id(wp_ui_snapshot) = id(wp_ui_want);
+                  else id(wp_ui_snapshot).clear();
+                }
+
+                id(wp_busy) = true;
+                id(clock_read_preparing) = true;
+
+                auto &addrs = id(wp_addrs);
+                addrs.clear();
+                for (int p = 0; p < 4; p++) {
+                  const int base = 0x4D + p * 10;
+                  for (int i = 0; i < 9; i++) addrs.push_back(base + i);
+                }
+                addrs.push_back(0xB8);
+                for (int p = 0; p < 4; p++) addrs.push_back(0xB9 + p);
+
+                id(wp_status).publish_state("📥 Lese Wochenplan aus Ofen... bitte warten");
+                ESP_LOGI("wochenplan", "LESE alle 4 Programme + Chrono-Schalter");
+                id(micronova_core).stop_poller();
+            - delay: 3s
+            - lambda: |-
+                id(micronova_core).disable_loop();
+                uint8_t trash;
+                while (id(micronova_uart).available()) {
+                  id(micronova_uart).read_byte(&trash);
+                }
+                id(wp_raw).assign(id(wp_addrs).size(), -1);
+                id(wp_read_step) = 0;
+                id(wp_read_phase) = 0;
+                id(wp_req_started) = 0;
+                id(wp_read_active) = true;
+          else:
+            - lambda: |-
+                id(wp_last_read_ms) = millis();
+                id(wp_status).publish_state(
+                  "⏸️ BELEGT - Scanner/Uhrlesung aktiv, neuer Versuch spaeter");
+
+  # ==========================================================
+  # SCHREIBEN: Liste wp_write_addrs/vals, danach alles Ruecklesen
+  # ==========================================================
+  - id: wp_write
+    mode: single
+    then:
+      - wait_until:
+          condition:
+            lambda: |-
+              return !id(scanner_active) &&
+                           !id(scanner_preparing) &&
+                           !id(scanner_dump_active) &&
+                           !id(clock_read_preparing) &&
+                           !id(clock_read_active) &&
+                           !id(wp_read_active);
+          timeout: 20s
+      - if:
+          condition:
+            lambda: |-
+              return !id(scanner_active) &&
+                           !id(scanner_preparing) &&
+                           !id(scanner_dump_active) &&
+                           !id(clock_read_preparing) &&
+                           !id(clock_read_active) &&
+                           !id(wp_read_active) && !id(wp_busy) &&
+                     !id(wp_write_addrs).empty();
+          then:
+            - lambda: |-
+                id(wp_busy) = true;
+                id(clock_read_preparing) = true;
+                char s[96];
+                snprintf(s, sizeof(s), "💾 Speichere %d Wert(e) in den Ofen...",
+                         (int) id(wp_write_addrs).size());
+                id(wp_status).publish_state(s);
+            - lambda: |-
+                id(wp_write_idx) = 0;
+            - while:
+                condition:
+                  lambda: |-
+                    return id(wp_write_idx) < (int) id(wp_write_addrs).size();
+                then:
+                  - lambda: |-
+                      const int i = id(wp_write_idx);
+                      const int a = id(wp_write_addrs)[i];
+                      const int v = id(wp_write_vals)[i];
+                      ESP_LOGI("wochenplan", "WRITE <- 0xA0:%02X = 0x%02X (%d)", a, v, v);
+                      id(micronova_core).queue_write_request(0xA0, (uint8_t) a, (uint8_t) v);
+                      id(wp_write_idx) = i + 1;
+                  - delay: 800ms
+            - delay: 2s
+            # Ruecklesen zur Kontrolle (Sperre bleibt gehalten)
+            - script.execute: wp_read
+          else:
+            - lambda: |-
+                id(wp_write_addrs).clear();
+                id(wp_write_vals).clear();
+                id(wp_status).publish_state(
+                  "⏸️ BELEGT - Aenderung wird gleich erneut versucht");
+
+  # ==========================================================
+  # OFENUHR MIT INTERNETZEIT STELLEN (jede Minute bei Sek. 2)
+  # ==========================================================
+  - id: wp_clock_sync_run
+    mode: single
+    then:
+      - lambda: |-
+          id(wp_sync_did) = false;
+
+          auto t = id(wp_net_time).now();
+          const char *src = "NTP";
+          if (!t.is_valid()) { t = id(wp_ha_time).now(); src = "HA"; }
+          const bool manual = id(wp_sync_manual);
+
+          if (!t.is_valid()) {
+            if (manual) {
+              id(wp_sync_manual) = false;
+              id(wp_sync_status).publish_state("❌ Keine Internetzeit verfuegbar (NTP/HA)");
+            }
+            return;
+          }
+
+          auto mi = id(wp_sync_mode).active_index();
+          const int mode = mi.has_value() ? (int) mi.value() : 2;
+
+          // Gewaehlte Sync-Zeiten: Index i -> Minute des Tages = i*10 + 5
+          auto i1 = id(wp_sync_time1).active_index();
+          auto i2 = id(wp_sync_time2).active_index();
+          const int s1 = (i1.has_value() ? (int) i1.value() : 18) * 10 + 5;    // Standard 03:05
+          const int s2 = (i2.has_value() ? (int) i2.value() : 90) * 10 + 5;    // Standard 15:05
+
+          // Status bei Aenderung der Einstellung anzeigen
+          static int last_cfg = -1;
+          const int cfg = mode * 1000000 + s1 * 1000 + s2;
+          if (cfg != last_cfg) {
+            last_cfg = cfg;
+            char b[96];
+            if (mode == 0) snprintf(b, sizeof(b), "⚪ Automatik AUS (nur manuell)");
+            else if (mode == 1) snprintf(b, sizeof(b), "🕒 Automatik: taeglich %02d:%02d", s1 / 60, s1 % 60);
+            else snprintf(b, sizeof(b), "🕒 Automatik: taeglich %02d:%02d + %02d:%02d",
+                          s1 / 60, s1 % 60, s2 / 60, s2 % 60);
+            id(wp_sync_status).publish_state(b);
+          }
+
+          // Zeitfenster: gewaehlte Minute bis +4 min (Wiederholung bei belegtem Bus)
+          const int now_m = t.hour * 60 + t.minute;
+          int slot_key = -1;
+          if (mode >= 1 && now_m >= s1 && now_m <= s1 + 4) slot_key = t.day_of_year * 1440 + s1;
+          else if (mode == 2 && now_m >= s2 && now_m <= s2 + 4) slot_key = t.day_of_year * 1440 + s2;
+          const bool slot = (slot_key >= 0 && slot_key != id(wp_sync_last_slot));
+          if (!manual && !slot) return;
+
+          // Bus frei?
+          if (id(scanner_active) || id(scanner_preparing) || id(scanner_dump_active) ||
+              id(clock_read_preparing) || id(clock_read_active) ||
+              id(wp_busy) || id(wp_read_active) ||
+              id(wp_read).is_running() || id(wp_write).is_running()) {
+            if (manual) id(wp_sync_status).publish_state("⏳ Bus belegt - neuer Versuch in 1 min...");
+            return;
+          }
+
+          // Aktuelle Ofenuhr (wird alle 30 s gelesen)
+          const int cd = id(clock_raw_day);
+          const int rh = id(clock_raw_hour);
+          const int rm = id(clock_raw_minute);
+          const int c_h = ((rh >> 4) & 0x0F) * 10 + (rh & 0x0F);
+          const int c_m = ((rm >> 4) & 0x0F) * 10 + (rm & 0x0F);
+          if (!(cd >= 1 && cd <= 7 && c_h >= 0 && c_h <= 23 && c_m >= 0 && c_m <= 59)) {
+            if (manual) id(wp_sync_status).publish_state("⏳ Ofenuhr noch nicht gelesen - neuer Versuch in 1 min...");
+            return;
+          }
+
+          // Ab hier wird dieser Durchlauf verbraucht
+          if (manual) id(wp_sync_manual) = false;
+          if (slot) id(wp_sync_last_slot) = slot_key;
+
+          static const char *DN[7] = {"Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"};
+          const int real_day = (t.day_of_week + 5) % 7 + 1;   // ESPTime: 1=So -> Ofen: 1=Mo
+          const int real_mow = (real_day - 1) * 1440 + t.hour * 60 + t.minute;
+          const int st_mow = (cd - 1) * 1440 + c_h * 60 + c_m;
+          int diff = real_mow - st_mow;
+          while (diff > 5040) diff -= 10080;
+          while (diff < -5040) diff += 10080;
+
+          char msg[160];
+
+          // Sparsam: nur stellen, wenn Abweichung >= Schwelle (Knopf: >= 1 min)
+          {
+            static const int TH[5] = {1, 2, 3, 5, 10};
+            auto ti = id(wp_sync_threshold).active_index();
+            const int th = (ti.has_value() && ti.value() < 5) ? TH[ti.value()] : 2;
+            const int need = manual ? 1 : th;
+            if (abs(diff) < need) {
+              snprintf(msg, sizeof(msg), "✅ Ofenuhr stimmt (%+d min, Schwelle %d min) - nichts geschrieben",
+                       diff, need);
+              id(wp_sync_status).publish_state(msg);
+              ESP_LOGI("clock_sync", "%s", msg);
+              return;
+            }
+          }
+
+          // Schutz: aktive Schaltzeit im Korrekturbereich? -> nicht stellen
+          auto &ld = id(wp_loaded);
+          if (id(wp_loaded_valid) && ld.size() == 41 && ld[36] == 1 && abs(diff) <= 60) {
+            const int lo = (diff > 0 ? st_mow : real_mow) - 1;
+            const int hi = (diff > 0 ? real_mow : st_mow) + 1;
+            for (int p = 0; p < 4; p++) {
+              if (ld[37 + p] != 1) continue;
+              const int o = p * 9;
+              for (int k = 0; k < 2; k++) {
+                const int v = ld[o + k];
+                if (v < 0 || v > 143) continue;
+                for (int d = 0; d < 7; d++) {
+                  if (ld[o + 2 + d] != 1) continue;
+                  const int e = d * 1440 + v * 10;
+                  for (int w = -1; w <= 1; w++) {
+                    const int ee = e + w * 10080;
+                    if (ee >= lo && ee <= hi) {
+                      snprintf(msg, sizeof(msg),
+                               "⏸️ Nicht gestellt: Schaltzeit %s %02d:%02d liegt im Korrekturbereich (%+d min)",
+                               DN[d], v / 6, (v % 6) * 10, diff);
+                      id(wp_sync_status).publish_state(msg);
+                      ESP_LOGW("clock_sync", "%s", msg);
+                      return;
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          // Schreiben NUR der Felder, die wirklich anders sind.
+          // EEPROM 0xA0 (BCD) + laufende RAM-Uhr 0x80 (binaer, NUR 0x64/0x65/0x66)
+          const uint8_t h_bcd = (uint8_t) (((t.hour / 10) << 4) | (t.hour % 10));
+          const uint8_t m_bcd = (uint8_t) (((t.minute / 10) << 4) | (t.minute % 10));
+
+          id(wp_busy) = true;
+          id(clock_read_preparing) = true;
+          int nf = 0;
+          std::string what;
+          if (real_day != cd) {
+            id(micronova_core).queue_write_request(0xA0, 0xF8, (uint8_t) real_day);
+            id(micronova_core).queue_write_request(0x80, 0x64, (uint8_t) real_day);
+            nf++; what += "Tag ";
+          }
+          if (t.hour != c_h) {
+            id(micronova_core).queue_write_request(0xA0, 0xF9, h_bcd);
+            id(micronova_core).queue_write_request(0x80, 0x65, (uint8_t) t.hour);
+            nf++; what += "Stunde ";
+          }
+          if (t.minute != c_m) {
+            id(micronova_core).queue_write_request(0xA0, 0xFA, m_bcd);
+            id(micronova_core).queue_write_request(0x80, 0x66, (uint8_t) t.minute);
+            nf++; what += "Minute ";
+          }
+          if (nf == 0) {
+            id(wp_busy) = false;
+            id(clock_read_preparing) = false;
+            return;
+          }
+          id(wp_sync_did) = true;
+          id(wp_sync_exp_mow) = real_mow;
+          if (!what.empty()) what.pop_back();
+
+          snprintf(msg, sizeof(msg), "💾 Stelle %s: %s %02d:%02d (Ofen war %02d:%02d, %+d min, %s)",
+                   what.c_str(), DN[real_day - 1], t.hour, t.minute, c_h, c_m, diff, src);
+          id(wp_sync_status).publish_state(msg);
+          ESP_LOGI("clock_sync", "%s", msg);
+      - if:
+          condition:
+            lambda: |-
+              return id(wp_sync_did);
+          then:
+            - delay: 4s
+            - lambda: |-
+                id(clock_read_preparing) = false;
+                id(wp_busy) = false;
+            # Kontrolle 1: sofort aus dem Ofen lesen
+            - script.execute: prepare_clock_read
+            - delay: 10s
+            - lambda: |-
+                static const char *DN[7] = {"Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"};
+                const int cd = id(clock_raw_day);
+                const int rh = id(clock_raw_hour);
+                const int rm = id(clock_raw_minute);
+                const int c_h = ((rh >> 4) & 0x0F) * 10 + (rh & 0x0F);
+                const int c_m = ((rm >> 4) & 0x0F) * 10 + (rm & 0x0F);
+                char msg[128];
+                if (!(cd >= 1 && cd <= 7 && c_h <= 23 && c_m <= 59)) {
+                  id(wp_sync_status).publish_state("⚠️ Gesendet, aber Ofenuhr konnte nicht zurueckgelesen werden");
+                  return;
+                }
+                const int now_mow = (cd - 1) * 1440 + c_h * 60 + c_m;
+                const int d = (now_mow - id(wp_sync_exp_mow) + 10080) % 10080;
+                if (d <= 1) {
+                  snprintf(msg, sizeof(msg), "⏳ Ofen uebernommen, pruefe ob Uhr weiterlaeuft... jetzt: %s %02d:%02d", DN[cd - 1], c_h, c_m);
+                  ESP_LOGI("clock_sync", "%s", msg);
+                } else {
+                  snprintf(msg, sizeof(msg), "❌ Ofen hat Zeit NICHT uebernommen (Ofen zeigt %s %02d:%02d)",
+                           DN[cd - 1], c_h, c_m);
+                  ESP_LOGW("clock_sync", "%s", msg);
+                }
+                id(wp_sync_status).publish_state(msg);
+            # Kontrolle 2: nach ca. 70 s erneut lesen (laeuft die Uhr korrekt weiter?)
+            - delay: 60s
+            - wait_until:
+                condition:
+                  lambda: |-
+                    return !id(clock_read_preparing) && !id(clock_read_active) &&
+                           !id(scanner_active) && !id(scanner_preparing) &&
+                           !id(scanner_dump_active) && !id(wp_busy);
+                timeout: 30s
+            - script.execute: prepare_clock_read
+            - delay: 10s
+            - lambda: |-
+                static const char *DN[7] = {"Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"};
+                const int cd = id(clock_raw_day);
+                const int rh = id(clock_raw_hour);
+                const int rm = id(clock_raw_minute);
+                const int c_h = ((rh >> 4) & 0x0F) * 10 + (rh & 0x0F);
+                const int c_m = ((rm >> 4) & 0x0F) * 10 + (rm & 0x0F);
+                char msg[128];
+                if (!(cd >= 1 && cd <= 7 && c_h <= 23 && c_m <= 59)) {
+                  id(wp_sync_status).publish_state("⚠️ Gesendet, aber Ofenuhr konnte nicht zurueckgelesen werden");
+                  return;
+                }
+                const int now_mow = (cd - 1) * 1440 + c_h * 60 + c_m;
+                const int d = (now_mow - id(wp_sync_exp_mow) + 10080) % 10080;
+                if (d <= 3) {
+                  snprintf(msg, sizeof(msg), "✅ Ofenuhr gestellt und laeuft: %s %02d:%02d", DN[cd - 1], c_h, c_m);
+                  ESP_LOGI("clock_sync", "%s", msg);
+                } else {
+                  snprintf(msg, sizeof(msg), "❌ Ofen hat die Zeit wieder ueberschrieben (Ofen zeigt %s %02d:%02d)",
+                           DN[cd - 1], c_h, c_m);
+                  ESP_LOGW("clock_sync", "%s", msg);
+                }
+                id(wp_sync_status).publish_state(msg);
+
+
+interval:
+  # ----------------------------------------------------------
+  # Lese-Statemachine (gleiches Verfahren wie Uhr-Lesung)
+  # ----------------------------------------------------------
+  - interval: 20ms
+    then:
+      - lambda: |-
+          if (!id(wp_read_active)) return;
+
+          auto &addrs = id(wp_addrs);
+          auto &raw = id(wp_raw);
+          const int n = (int) addrs.size();
+
+          if (id(wp_read_step) >= n) {
+            // ---------------- FERTIG -> UI aktualisieren ----------------
+            id(wp_read_active) = false;
+            id(wp_read_phase) = 0;
+
+            static const char *DAY_OPTS[13] = { "Täglich", "Mo-Fr", "Sa-So", "Mo-Sa", "nur Mo", "nur Di", "nur Mi", "nur Do", "nur Fr", "nur Sa", "nur So", "Keine Tage", "Individuell (wie im Ofen)" };
+            static const int DAY_MASKS[13] = { 127, 124, 3, 126, 64, 32, 16, 8, 4, 2, 1, 0, -1 };
+            static const char *DN[7] = {"Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"};
+
+            auto fmt = [](int v) -> std::string {
+              if (v >= 0 && v <= 143) {
+                char b[8];
+                snprintf(b, sizeof(b), "%02d:%02d", v / 6, (v % 6) * 10);
+                return std::string(b);
+              }
+              return std::string("OFF");
+            };
+
+            auto &ui = id(wp_ui_want);
+            auto &snap = id(wp_ui_snapshot);
+            const bool cmp = (ui.size() == 41 && snap.size() == 41);
+            auto user_changed = [&](int k) -> bool {
+              return cmp && ui[k] != snap[k];
+            };
+            bool kept_any = false;
+
+            std::string ov;
+            for (int p = 0; p < 4; p++) {
+              const int o = p * 9;
+              int mask = 0;
+              std::string dtxt;
+              for (int d = 0; d < 7; d++) {
+                if (raw[o + 2 + d] == 1) {
+                  mask |= (1 << (6 - d));
+                  if (!dtxt.empty()) dtxt += " ";
+                  dtxt += DN[d];
+                }
+              }
+              if (dtxt.empty()) dtxt = "keine Tage";
+
+              int sel = 12;
+              for (int k = 0; k < 12; k++) {
+                if (DAY_MASKS[k] == mask) { sel = k; break; }
+              }
+
+              const std::string st = fmt(raw[o + 0]);
+              const std::string sp = fmt(raw[o + 1]);
+              const bool en = (raw[37 + p] == 1);
+
+              // Eingabeschutz: vom Benutzer seit dem Merken geaenderte
+              // Felder NICHT ueberschreiben.
+              const bool keep_st = user_changed(o + 0);
+              const bool keep_sp = user_changed(o + 1);
+              bool keep_dy = false;
+              for (int d = 0; d < 7; d++) keep_dy = keep_dy || user_changed(o + 2 + d);
+              const bool keep_en = user_changed(37 + p);
+              if (keep_st || keep_sp || keep_dy || keep_en) kept_any = true;
+
+              switch (p) {
+                case 0:
+                  if (!keep_st) id(wp_p1_start).publish_state(st);
+                  if (!keep_sp) id(wp_p1_stop).publish_state(sp);
+                  if (!keep_dy) id(wp_p1_days).publish_state(DAY_OPTS[sel]);
+                  if (!keep_en) id(wp_p1_en).publish_state(en);
+                  break;
+                case 1:
+                  if (!keep_st) id(wp_p2_start).publish_state(st);
+                  if (!keep_sp) id(wp_p2_stop).publish_state(sp);
+                  if (!keep_dy) id(wp_p2_days).publish_state(DAY_OPTS[sel]);
+                  if (!keep_en) id(wp_p2_en).publish_state(en);
+                  break;
+                case 2:
+                  if (!keep_st) id(wp_p3_start).publish_state(st);
+                  if (!keep_sp) id(wp_p3_stop).publish_state(sp);
+                  if (!keep_dy) id(wp_p3_days).publish_state(DAY_OPTS[sel]);
+                  if (!keep_en) id(wp_p3_en).publish_state(en);
+                  break;
+                default:
+                  if (!keep_st) id(wp_p4_start).publish_state(st);
+                  if (!keep_sp) id(wp_p4_stop).publish_state(sp);
+                  if (!keep_dy) id(wp_p4_days).publish_state(DAY_OPTS[sel]);
+                  if (!keep_en) id(wp_p4_en).publish_state(en);
+                  break;
+              }
+
+              static const char *DAY_LABEL[12] = {
+                "Täglich", "Mo–Fr", "Sa+So", "Mo–Sa", "nur Mo", "nur Di", "nur Mi",
+                "nur Do", "nur Fr", "nur Sa", "nur So", "keine Tage" };
+              const std::string dl = (sel < 12) ? std::string(DAY_LABEL[sel]) : dtxt;
+              const bool master = (raw[36] == 1);
+              const bool st_off = (raw[o + 0] < 0 || raw[o + 0] > 143);
+              const bool sp_off = (raw[o + 1] < 0 || raw[o + 1] > 143);
+
+              std::string info;
+              if (!en) info = "🔴 AUS";
+              else if (!master) info = "🟡 AN (Chrono AUS)";
+              else info = "🟢 AN";
+
+              if (st_off && sp_off) {
+                info += "   (nicht belegt)";
+              } else {
+                info += "   ▶ " + st + "   ■ " + sp + "   📅 " + dl;
+                if (!st_off && !sp_off && raw[o + 1] < raw[o + 0]) info += "   🌙 über Nacht";
+              }
+
+              // Anzeige erfolgt im 250-ms-Takt (mit Einmalig-Zusatz)
+              id(wp_info_base).resize(4);
+              id(wp_info_base)[p] = info;
+
+              char line[96];
+              snprintf(line, sizeof(line), "%sP%d %s %s-%s %s",
+                       p ? " | " : "", p + 1, en ? "AN" : "aus",
+                       st.c_str(), sp.c_str(), dtxt.c_str());
+              ov += line;
+            }
+            if (user_changed(36)) kept_any = true;
+            else id(wp_master).publish_state(raw[36] == 1);
+
+            id(wp_loaded) = raw;
+            id(wp_loaded_valid) = true;
+            id(wp_last_read_ms) = millis();
+            id(wp_pending_shown) = false;
+            id(wp_conflict_shown) = false;
+
+            char s[96];
+            snprintf(s, sizeof(s), "✅ Synchron mit Ofen  |  %s",
+                     raw[36] == 1 ? "🟢 Chrono EIN" : "🔴 Chrono AUS");
+            if (kept_any) {
+              id(wp_status).publish_state("⏳ Weitere Aenderung erkannt - wird gleich gespeichert...");
+              ESP_LOGI("wochenplan", "Eingabeschutz: geaenderte Felder nicht ueberschrieben");
+            } else {
+              id(wp_status).publish_state(s);
+            }
+            ESP_LOGI("wochenplan", "GELADEN: Chrono %s | %s",
+                     raw[36] == 1 ? "EIN" : "AUS", ov.c_str());
+
+            id(micronova_core).enable_loop();
+            id(micronova_core).start_poller();
+            id(clock_read_preparing) = false;
+            id(wp_busy) = false;
+            return;
+          }
+
+          const uint8_t location = 0x20;
+          const uint8_t address = (uint8_t) addrs[id(wp_read_step)];
+
+          if (id(wp_read_phase) == 0) {
+            uint8_t trash;
+            while (id(micronova_uart).available()) {
+              id(micronova_uart).read_byte(&trash);
+            }
+            uint8_t request[2] = { location, address };
+            id(micronova_uart).write_array(request, 2);
+            id(micronova_uart).flush();
+            id(wp_req_started) = millis();
+            id(wp_read_phase) = 1;
+            return;
+          }
+
+          bool error = false;
+          if (id(micronova_uart).available() >= 4) {
+            uint8_t e_loc = 0, e_addr = 0, checksum = 0, data = 0;
+            id(micronova_uart).read_byte(&e_loc);
+            id(micronova_uart).read_byte(&e_addr);
+            id(micronova_uart).read_byte(&checksum);
+            id(micronova_uart).read_byte(&data);
+            const uint8_t expected =
+              (uint8_t) (((uint16_t) location + (uint16_t) address +
+                          (uint16_t) data) & 0xFF);
+            uint8_t trash;
+            while (id(micronova_uart).available()) {
+              id(micronova_uart).read_byte(&trash);
+            }
+            if (e_loc == location && e_addr == address && checksum == expected) {
+              raw[id(wp_read_step)] = data;
+              id(wp_read_step)++;
+              id(wp_read_phase) = 0;
+              return;
+            }
+            error = true;
+          } else if ((uint32_t) (millis() - id(wp_req_started)) >= 500) {
+            error = true;
+          }
+          if (!error) return;
+
+          // ---------------- FEHLER -> sauber freigeben ----------------
+          char s[96];
+          snprintf(s, sizeof(s),
+                   "❌ Lesefehler bei 0x20:%02X - neuer Versuch in 1 min", address);
+          id(wp_status).publish_state(s);
+          ESP_LOGW("wochenplan", "%s", s);
+          uint8_t trash;
+          while (id(micronova_uart).available()) {
+            id(micronova_uart).read_byte(&trash);
+          }
+          id(wp_read_active) = false;
+          id(wp_read_phase) = 0;
+          id(wp_loaded_valid) = false;
+          id(wp_last_read_ms) = millis();
+          id(micronova_core).enable_loop();
+          id(micronova_core).start_poller();
+          id(clock_read_preparing) = false;
+          id(wp_busy) = false;
+
+  # ----------------------------------------------------------
+  # Aenderungen erkennen -> nach 3 s Ruhe automatisch speichern.
+  # Ausserdem: Erstes Lesen nach Boot, danach alle 30 min.
+  # ----------------------------------------------------------
+  - interval: 250ms
+    then:
+      - lambda: |-
+          const uint32_t now = millis();
+          auto &old = id(wp_loaded);
+          const bool old_ok = (old.size() == 41);
+
+          // ---- gewuenschte Werte aus dem Web-Interface ----
+          static const int DAY_MASKS[13] = { 127, 124, 3, 126, 64, 32, 16, 8, 4, 2, 1, 0, -1 };
+          auto tval = [](optional<size_t> i) -> int {
+            if (!i.has_value() || i.value() == 0) return 0x90;   // OFF
+            return (int) i.value() - 1;                          // 0..143
+          };
+
+          std::vector<int> want(41, 0);
+          for (int p = 0; p < 4; p++) {
+            optional<size_t> si, pi, di;
+            bool en = false;
+            switch (p) {
+              case 0: si = id(wp_p1_start).active_index(); pi = id(wp_p1_stop).active_index();
+                      di = id(wp_p1_days).active_index(); en = id(wp_p1_en).state; break;
+              case 1: si = id(wp_p2_start).active_index(); pi = id(wp_p2_stop).active_index();
+                      di = id(wp_p2_days).active_index(); en = id(wp_p2_en).state; break;
+              case 2: si = id(wp_p3_start).active_index(); pi = id(wp_p3_stop).active_index();
+                      di = id(wp_p3_days).active_index(); en = id(wp_p3_en).state; break;
+              default: si = id(wp_p4_start).active_index(); pi = id(wp_p4_stop).active_index();
+                      di = id(wp_p4_days).active_index(); en = id(wp_p4_en).state; break;
+            }
+            const int o = p * 9;
+            want[o + 0] = tval(si);
+            want[o + 1] = tval(pi);
+            const int dsel = di.has_value() ? (int) di.value() : 12;
+            for (int d = 0; d < 7; d++) {
+              if (dsel >= 0 && dsel < 12) {
+                want[o + 2 + d] = (DAY_MASKS[dsel] >> (6 - d)) & 1;
+              } else {
+                // "Individuell (wie im Ofen)" -> Tage unveraendert lassen
+                want[o + 2 + d] = (old_ok && old[o + 2 + d] == 1) ? 1 : 0;
+              }
+            }
+            want[37 + p] = en ? 1 : 0;
+          }
+          want[36] = id(wp_master).state ? 1 : 0;
+
+          // Aktuellen UI-Stand immer merken (fuer Eingabeschutz)
+          id(wp_ui_want) = want;
+
+          // ==================================================
+          // EINMALIG + Anzeige "Programm 1..4"
+          // ==================================================
+          {
+            static const char *DNX[7] = {"Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"};
+            static int prev_mow = -1;
+            static std::string last_info[4];
+
+            const int cd = id(clock_raw_day);
+            const int rh = id(clock_raw_hour);
+            const int rm = id(clock_raw_minute);
+            const int c_h = ((rh >> 4) & 0x0F) * 10 + (rh & 0x0F);
+            const int c_m = ((rm >> 4) & 0x0F) * 10 + (rm & 0x0F);
+            const bool clk_ok = (cd >= 1 && cd <= 7 && c_h >= 0 && c_h <= 23 &&
+                                 c_m >= 0 && c_m <= 59);
+            const int now_min = c_h * 60 + c_m;
+            const int now_mow = clk_ok ? (cd - 1) * 1440 + now_min : -1;
+
+            auto &base = id(wp_info_base);
+
+            for (int p = 0; p < 4; p++) {
+              bool once = false;
+              switch (p) {
+                case 0: once = id(wp_p1_once).state; break;
+                case 1: once = id(wp_p2_once).state; break;
+                case 2: once = id(wp_p3_once).state; break;
+                default: once = id(wp_p4_once).state; break;
+              }
+
+              std::string suffix;
+              if (once) {
+                // Werte aus dem Ofen (nicht aus dem UI) verwenden
+                int target = -1, cnt = 0, ev = -1;
+                bool en_stove = false;
+                if (old_ok) {
+                  const int o = p * 9;
+                  for (int d = 0; d < 7; d++) {
+                    if (old[o + 2 + d] == 1) { target = d; cnt++; }
+                  }
+                  if (cnt != 1) target = -1;
+                  const int st = old[o + 0], sp = old[o + 1];
+                  if (st >= 0 && st <= 143) ev = st * 10;
+                  if (sp >= 0 && sp <= 143 && sp * 10 > ev) ev = sp * 10;
+                  en_stove = (old[37 + p] == 1);
+                }
+
+                if (target < 0 || ev < 0) {
+                  suffix = "   ⚠️ einmalig nur mit Tage = nur <Tag>";
+                } else if (!en_stove) {
+                  suffix = "   1️⃣ einmalig (Programm aus)";
+                } else {
+                  char b[64];
+                  int du = -1;
+                  if (clk_ok) {
+                    du = (target - (cd - 1) + 7) % 7;
+                    if (du == 0 && now_min >= ev + 2) du = 7;
+                  }
+                  auto t = id(wp_net_time).now();
+                  if (!t.is_valid()) t = id(wp_ha_time).now();
+                  if (t.is_valid() && du >= 0) {
+                    auto x = ESPTime::from_epoch_local(t.timestamp + (time_t) du * 86400);
+                    snprintf(b, sizeof(b), "   1️⃣ einmalig: %s %02d.%02d.",
+                             DNX[target], x.day_of_month, x.month);
+                  } else {
+                    snprintf(b, sizeof(b), "   1️⃣ einmalig: naechster %s", DNX[target]);
+                  }
+                  suffix = b;
+
+                  // Letzten Schaltpunkt + 2 min ueberschritten? -> Programm AUS
+                  if (clk_ok && prev_mow >= 0 && now_mow != prev_mow) {
+                    const int te = (target * 1440 + ev + 2) % 10080;
+                    const int dnow = (now_mow - prev_mow + 10080) % 10080;
+                    const int de = (te - prev_mow + 10080) % 10080;
+                    if (dnow <= 60 && de > 0 && de <= dnow) {
+                      switch (p) {
+                        case 0: id(wp_p1_en).publish_state(false); id(wp_p1_once).publish_state(false); break;
+                        case 1: id(wp_p2_en).publish_state(false); id(wp_p2_once).publish_state(false); break;
+                        case 2: id(wp_p3_en).publish_state(false); id(wp_p3_once).publish_state(false); break;
+                        default: id(wp_p4_en).publish_state(false); id(wp_p4_once).publish_state(false); break;
+                      }
+                      ESP_LOGI("wochenplan", "EINMALIG P%d erledigt (%s) -> Programm wird deaktiviert",
+                               p + 1, DNX[target]);
+                      suffix = "   ✅ einmalig erledigt -> wird deaktiviert";
+                    }
+                  }
+                }
+              }
+
+              if (base.size() == 4) {
+                const std::string fin = base[p] + suffix;
+                if (fin != last_info[p]) {
+                  last_info[p] = fin;
+                  switch (p) {
+                    case 0: id(wp_p1_info).publish_state(fin); break;
+                    case 1: id(wp_p2_info).publish_state(fin); break;
+                    case 2: id(wp_p3_info).publish_state(fin); break;
+                    default: id(wp_p4_info).publish_state(fin); break;
+                  }
+                }
+              }
+            }
+            if (clk_ok) prev_mow = now_mow;
+          }
+
+          const bool idle =
+            !id(wp_busy) && !id(wp_read_active) &&
+            !id(wp_read).is_running() && !id(wp_write).is_running();
+          if (!idle) return;
+
+          // Noch nie (erfolgreich) gelesen -> ab 60 s nach Boot, Retry jede Minute
+          if (!id(wp_loaded_valid) || !old_ok) {
+            if (now > 60000 &&
+                (id(wp_last_read_ms) == 0 ||
+                 (uint32_t) (now - id(wp_last_read_ms)) > 60000)) {
+              id(wp_last_read_ms) = now;
+              id(wp_read).execute();
+            }
+            return;
+          }
+
+          // ---- Unterschiede (FF/ungueltig zaehlt wie OFF/aus) ----
+          auto same = [](int idx, int w, int o) -> bool {
+            const int r = idx < 36 ? (idx % 9) : 9;
+            if (r <= 1) {
+              const bool w_off = (w > 143), o_off = (o < 0 || o > 143);
+              if (w_off || o_off) return w_off && o_off;
+              return w == o;
+            }
+            return w == ((o == 1) ? 1 : 0);
+          };
+
+          std::vector<int> ch;
+          for (int k = 0; k < 41; k++) {
+            if (!same(k, want[k], old[k])) ch.push_back(k);
+          }
+
+          // ---- 20-Minuten-Pause nach Stop pruefen (Final Cleaning) ----
+          const int MIN_PAUSE_MIN = 20;
+          auto fmt_t = [](int v) -> std::string {
+            char b[8];
+            snprintf(b, sizeof(b), "%02d:%02d", v / 6, (v % 6) * 10);
+            return std::string(b);
+          };
+          static const char *DN2[7] = {"Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"};
+          std::string conflict;
+          for (int p = 0; p < 4 && conflict.empty(); p++) {
+            if (want[37 + p] != 1) continue;
+            const int e = want[p * 9 + 1];
+            if (e > 143) continue;
+            for (int d = 0; d < 7 && conflict.empty(); d++) {
+              if (want[p * 9 + 2 + d] != 1) continue;
+              for (int q = 0; q < 4 && conflict.empty(); q++) {
+                if (want[37 + q] != 1) continue;
+                const int st = want[q * 9 + 0];
+                if (st > 143) continue;
+                for (int dd = 0; dd < 2; dd++) {
+                  const int day = (d + dd) % 7;
+                  if (want[q * 9 + 2 + day] != 1) continue;
+                  const int diff = st * 10 + dd * 1440 - e * 10;
+                  if (diff >= 0 && diff < MIN_PAUSE_MIN) {
+                    char b[160];
+                    snprintf(b, sizeof(b),
+                             "⛔ NICHT GESPEICHERT: %s P%d Start %s nur %d min nach P%d Stop %s - mind. %d min Pause (Final Cleaning)",
+                             DN2[day], q + 1, fmt_t(st).c_str(), diff,
+                             p + 1, fmt_t(e).c_str(), MIN_PAUSE_MIN);
+                    conflict = b;
+                    break;
+                  }
+                }
+              }
+            }
+          }
+          const bool blocked = !conflict.empty() && want[36] == 1;
+
+          // ---- Entprellen: 3 s ohne weitere Aenderung ----
+          if (want != id(wp_last_desired)) {
+            id(wp_last_desired) = want;
+            id(wp_pending_since) = now;
+            id(wp_conflict_shown) = false;
+            if (!ch.empty() && !blocked) {
+              id(wp_status).publish_state("⏳ Aenderung erkannt - wird in 5 s gespeichert...");
+              id(wp_pending_shown) = true;
+            }
+            return;
+          }
+
+          if (blocked) {
+            if (!id(wp_conflict_shown)) {
+              id(wp_conflict_shown) = true;
+              id(wp_pending_shown) = true;
+              id(wp_status).publish_state(ch.empty()
+                ? std::string("⚠️ WARNUNG im Ofen: ") + conflict.substr(conflict.find(':') + 2)
+                : conflict);
+              ESP_LOGW("wochenplan", "%s", conflict.c_str());
+            }
+            return;
+          }
+          id(wp_conflict_shown) = false;
+
+          if (ch.empty()) {
+            if (id(wp_pending_shown)) {
+              id(wp_pending_shown) = false;
+              id(wp_status).publish_state("✅ Synchron mit Ofen (keine Aenderung)");
+            }
+            // Regelmaessig neu lesen (z.B. Aenderung am Display)
+            if ((uint32_t) (now - id(wp_last_read_ms)) > 30UL * 60UL * 1000UL) {
+              id(wp_last_read_ms) = now;
+              id(wp_read).execute();
+            }
+            return;
+          }
+
+          if ((uint32_t) (now - id(wp_pending_since)) < 5000) return;
+
+          // ---- Schreibliste mit harter Adresspruefung ----
+          auto &wa = id(wp_write_addrs);
+          auto &wv = id(wp_write_vals);
+          wa.clear();
+          wv.clear();
+          auto &addrs = id(wp_addrs);
+          if (addrs.size() != 41) return;
+
+          for (int k : ch) {
+            const int a = addrs[k];
+            const int v = want[k];
+            const bool prog_ok = (a >= 0x4D && a <= 0x73 && ((a - 0x4D) % 10) <= 8);
+            const bool en_ok = (a >= 0xB8 && a <= 0xBC);
+            if ((!prog_ok && !en_ok) || v < 0 || v > 0x90) {
+              wa.clear();
+              wv.clear();
+              ESP_LOGE("wochenplan", "Adresspruefung: 0x%02X=%d abgelehnt", a, v);
+              id(wp_status).publish_state("⛔ ABBRUCH - Adresspruefung fehlgeschlagen");
+              id(wp_loaded_valid) = false;
+              return;
+            }
+            wa.push_back(a);
+            wv.push_back(v);
+          }
+
+          for (size_t i = 0; i < wa.size(); i++) {
+            ESP_LOGI("wochenplan", "AENDERUNG -> 0x20:%02X: alt=%d neu=%d",
+                     wa[i], old[ch[i]], wv[i]);
+          }
+          id(wp_ui_snapshot) = want;   // Eingabeschutz-Referenz
+          id(wp_pending_shown) = false;
+          id(wp_write).execute();
+
+  # ----------------------------------------------------------
+  # Sicherheitsnetz: falls die Sperre haengen bleibt -> freigeben
+  # ----------------------------------------------------------
+  - interval: 5s
+    then:
+      - lambda: |-
+          if (id(wp_busy) &&
+              !id(wp_read_active) &&
+              !id(wp_read).is_running() &&
+              !id(wp_write).is_running() &&
+              !id(wp_clock_sync_run).is_running()) {
+            ESP_LOGW("wochenplan", "Sperre haengt -> Freigabe, Micronova laeuft weiter");
+            id(wp_busy) = false;
+            id(clock_read_preparing) = false;
+            id(micronova_core).enable_loop();
+            id(micronova_core).start_poller();
+          }
+
+  # ----------------------------------------------------------
+  # LEISTUNGSPLAN: jede Sekunde Anzeige, je Minute einmal pruefen
+  # ----------------------------------------------------------
+  - interval: 1s
+    then:
+      - lambda: |-
+          static const char *DN[7] = {"Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"};
+          static const int MASK[11] = { 127, 124, 3, 126, 64, 32, 16, 8, 4, 2, 1 };
+          static const char *DLBL[11] = { "Täglich", "Mo-Fr", "Sa-So", "Mo-Sa", "nur Mo", "nur Di", "nur Mi", "nur Do", "nur Fr", "nur Sa", "nur So" };
+          static std::string last_info[6];
+          static int last_key = -1;
+
+          // ---- Zeitquelle: Internet (NTP/HA), Ersatz Ofenuhr ----
+          int day = -1, now_min = -1;
+          const char *src = "NTP";
+          auto t = id(wp_net_time).now();
+          if (!t.is_valid()) { t = id(wp_ha_time).now(); src = "HA"; }
+          if (t.is_valid()) {
+            day = (t.day_of_week + 5) % 7;            // 0=Mo .. 6=So
+            now_min = t.hour * 60 + t.minute;
+          } else {
+            const int cd = id(clock_raw_day);
+            const int rh = id(clock_raw_hour), rm = id(clock_raw_minute);
+            const int c_h = ((rh >> 4) & 0x0F) * 10 + (rh & 0x0F);
+            const int c_m = ((rm >> 4) & 0x0F) * 10 + (rm & 0x0F);
+            if (cd >= 1 && cd <= 7 && c_h <= 23 && c_m <= 59) {
+              day = cd - 1; now_min = c_h * 60 + c_m; src = "Ofenuhr";
+            }
+          }
+
+          const bool master = id(wp_pw_master).state;
+          const int key = (day >= 0) ? day * 1440 + now_min : -1;
+          const bool new_minute = (key >= 0 && key != last_key);
+          if (new_minute) last_key = key;
+
+          // ---- Aktueller Power-Level (bestehender Eintrag "Power level") ----
+          number::Number *pl = nullptr;
+          for (auto *n : App.get_numbers()) {
+            if (strcmp(n->get_name().c_str(), "Power level") == 0) { pl = n; break; }
+          }
+
+          int best_dt = 100000, best_slot = -1, best_day = 0, best_min = 0, best_pw = 0;
+
+          for (int k = 0; k < 6; k++) {
+            bool en = false;
+            optional<size_t> di, ti, pi;
+            switch (k) {
+              case 0: en = id(wp_pw1_en).state; di = id(wp_pw1_days).active_index(); ti = id(wp_pw1_time).active_index(); pi = id(wp_pw1_power).active_index(); break;
+              case 1: en = id(wp_pw2_en).state; di = id(wp_pw2_days).active_index(); ti = id(wp_pw2_time).active_index(); pi = id(wp_pw2_power).active_index(); break;
+              case 2: en = id(wp_pw3_en).state; di = id(wp_pw3_days).active_index(); ti = id(wp_pw3_time).active_index(); pi = id(wp_pw3_power).active_index(); break;
+              case 3: en = id(wp_pw4_en).state; di = id(wp_pw4_days).active_index(); ti = id(wp_pw4_time).active_index(); pi = id(wp_pw4_power).active_index(); break;
+              case 4: en = id(wp_pw5_en).state; di = id(wp_pw5_days).active_index(); ti = id(wp_pw5_time).active_index(); pi = id(wp_pw5_power).active_index(); break;
+              case 5: en = id(wp_pw6_en).state; di = id(wp_pw6_days).active_index(); ti = id(wp_pw6_time).active_index(); pi = id(wp_pw6_power).active_index(); break;
+            }
+            const int dsel = (di.has_value() && di.value() < 11) ? (int) di.value() : 0;
+            const int smin = ti.has_value() ? (int) ti.value() * 5 : 360;
+            const int pw = pi.has_value() ? (int) pi.value() + 1 : 3;
+            const int mask = MASK[dsel];
+
+            // Anzeige
+            char b[96];
+            snprintf(b, sizeof(b), "%s  %s  %02d:%02d  ->  Power %d",
+                     !en ? "🔴 AUS" : (master ? "🟢 AN" : "🟡 AN (Plan AUS)"),
+                     DLBL[dsel], smin / 60, smin % 60, pw);
+            const std::string info(b);
+            if (info != last_info[k]) {
+              last_info[k] = info;
+              switch (k) {
+                  case 0: id(wp_pw1_info).publish_state(info); break;
+                  case 1: id(wp_pw2_info).publish_state(info); break;
+                  case 2: id(wp_pw3_info).publish_state(info); break;
+                  case 3: id(wp_pw4_info).publish_state(info); break;
+                  case 4: id(wp_pw5_info).publish_state(info); break;
+                  case 5: id(wp_pw6_info).publish_state(info); break;
+              }
+            }
+
+            if (!master || !en || day < 0) continue;
+
+            // Naechster Termin (fuer Statusanzeige)
+            for (int dd = 0; dd < 8; dd++) {
+              const int d = (day + dd) % 7;
+              if (!((mask >> (6 - d)) & 1)) continue;
+              const int dt = dd * 1440 + smin - now_min;
+              if (dt <= 0) continue;
+              if (dt < best_dt) { best_dt = dt; best_slot = k; best_day = d; best_min = smin; best_pw = pw; }
+              break;
+            }
+
+            // Ausloesen: genau in der eingestellten Minute, einmal
+            // (new_minute stellt sicher: pro Minute nur einmal)
+            if (new_minute && ((mask >> (6 - day)) & 1) && smin == now_min) {
+              char m[128];
+              if (pl == nullptr) {
+                snprintf(m, sizeof(m), "❌ Eintrag 'Power level' nicht gefunden");
+              } else if (!std::isnan(pl->state) && (int) lroundf(pl->state) == pw) {
+                snprintf(m, sizeof(m), "✅ %s %02d:%02d Power %d (war schon so, nichts geschrieben)",
+                         DN[day], smin / 60, smin % 60, pw);
+              } else {
+                const int before = std::isnan(pl->state) ? -1 : (int) lroundf(pl->state);
+                auto call = pl->make_call();
+                call.set_value((float) pw);
+                call.perform();
+                snprintf(m, sizeof(m), "⚡ %s %02d:%02d Power %d -> %d gesetzt (%s)",
+                         DN[day], smin / 60, smin % 60, before, pw, src);
+              }
+              id(wp_pw_last_msg) = m;
+              ESP_LOGI("leistung", "L%d: %s", k + 1, m);
+            }
+          }
+
+          // ---- Status ----
+          std::string st;
+          if (!master) st = "⚪ Leistungsplan AUS";
+          else if (day < 0) st = "⏳ Warte auf Uhrzeit (Internet/Ofenuhr)";
+          else if (best_slot < 0) st = "🟡 Leistungsplan EIN - kein Eintrag aktiv";
+          else {
+            char b[96];
+            snprintf(b, sizeof(b), "⏭️ naechster: %s %02d:%02d -> Power %d (L%d)",
+                     DN[best_day], best_min / 60, best_min % 60, best_pw, best_slot + 1);
+            st = b;
+          }
+          if (!id(wp_pw_last_msg).empty()) st = id(wp_pw_last_msg) + "  |  " + st;
+          static std::string last_st;
+          if (st != last_st) {
+            last_st = st;
+            id(wp_pw_status).publish_state(st);
+          }
+
+  # ----------------------------------------------------------
+  # LASER: 45 s nach Start einmal automatisch pruefen (wie RESCAN)
+  # ----------------------------------------------------------
+  - interval: 15s
+    startup_delay: 45s
+    then:
+      - if:
+          condition:
+            lambda: |-
+              static bool done = false;
+              if (done || id(laser_online)) { done = true; return false; }
+              done = true;
+              return true;
+          then:
+            - script.execute: laser_check_and_recover
+
+  # ----------------------------------------------------------
+  # OFENSTATUS LIVE: 1:1 aus RAM 0x21 (vom Micronova-Poller), alle 500 ms
+  # ----------------------------------------------------------
+  - interval: 500ms
+    then:
+      - lambda: |-
+          const float r21 = id(wp_state_raw).state;
+          if (std::isnan(r21)) return;
+          const int v = (int) lroundf(r21);
+
+          // ---- MODULATION (16.12.2026, praezisiert) ----
+          // RAM 0x21 = 4 fuer "Working" UND "Modulation" (kein eigener Wert).
+          // Der Ofen moduliert, wenn Wasser >= Soll ERREICHT ist UND die
+          // eingestellte Leistungsstufe >= 2 ist: dann drosselt er von der
+          // Sollstufe auf Minimum -> Display "MODULATION".
+          // Bei Stufe 1 laeuft er schon auf Minimum, kann nicht drosseln
+          // -> Display bleibt "TRAVAILLE/Working", auch wenn Wasser > Soll.
+          // Belegt 16.12.: Soll 65 / Wasser 66 / Stufe 1 -> TRAVAILLE;
+          // gleiche Temp., Stufe 3 -> sofort MODULATION (0x85 bleibt 3).
+          // Hysterese 2 C gegen Flackern am Sollpunkt (mod_state gehalten).
+          static bool mod_state = false;
+          if (id(water_temp_live).has_state() && id(h2o_setpoint_live).has_state()) {
+            const float wt = id(water_temp_live).state;
+            const float sp = id(h2o_setpoint_live).state;
+            if (!std::isnan(wt) && !std::isnan(sp)) {
+              if (wt >= sp) mod_state = true;
+              else if (wt < sp - 2.0f) mod_state = false;
+            }
+          }
+          // Leistungsstufe < 2: keine Modulation moeglich (schon auf Minimum).
+          if (id(stove_power_live).has_state() && !std::isnan(id(stove_power_live).state)
+              && (int) lroundf(id(stove_power_live).state) < 2) {
+            mod_state = false;
+          }
+          const bool modul = mod_state;
+
+          const char *t = nullptr;
+          const char *ico = "❔";
+          switch (v) {
+            case 0: t = "Off"; ico = "⚪"; break;
+            case 1: t = "Start"; ico = "🟠"; break;
+            case 2: t = "Pellets loading"; ico = "🟠"; break;
+            case 3: t = "Ignition"; ico = "🟠"; break;
+            case 4:
+              if (modul) { t = "Modulation"; ico = "🟢"; }
+              else       { t = "Working";    ico = "🔴"; }
+              break;
+            case 5: t = "Brazier cleaning"; ico = "🟡"; break;
+            case 6: t = "Final cleaning"; ico = "🟡"; break;
+            case 7: t = "H-OFF"; ico = "🟢"; break;
+            case 8: t = "No pellets alarm"; ico = "❌"; break;
+            case 9: t = "No ignition alarm"; ico = "❌"; break;
+            default: break;
+          }
+          char ub[32];
+          if (t == nullptr) {
+            snprintf(ub, sizeof(ub), "Unbekannt (%d)", v);
+            t = ub;
+          }
+          const std::string prev = id(wp_stove_state).state;
+          // Entprellung NUR fuer Working <-> Modulation (6 s gleicher Wert),
+          // damit die Anzeige am Sollpunkt nicht springt.
+          static std::string wp_pend;
+          static uint32_t wp_pend_ms = 0;
+          if (prev == t) { wp_pend.clear(); return; }
+          if ((prev == "Working" || prev == "Modulation") &&
+              (strcmp(t, "Working") == 0 || strcmp(t, "Modulation") == 0)) {
+            if (wp_pend != t) { wp_pend = t; wp_pend_ms = millis(); return; }
+            if (millis() - wp_pend_ms < 6000) return;
+          }
+          wp_pend.clear();
+          id(wp_stove_state).publish_state(t);
+          ESP_LOGI("ofenstatus", "RAM 0x21 = %d -> %s", v, t);
+
+          // ---- Status-Log: Zeitstempel + Dauer des vorherigen Zustands ----
+          static const char *DN[7] = {"So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"};   // ESPTime: 1=So
+          char ts[32];
+          auto tm = id(wp_net_time).now();
+          if (!tm.is_valid()) tm = id(wp_ha_time).now();
+          if (tm.is_valid()) {
+            snprintf(ts, sizeof(ts), "%s %02d.%02d. %02d:%02d:%02d",
+                     DN[(tm.day_of_week + 6) % 7], tm.day_of_month, tm.month,
+                     tm.hour, tm.minute, tm.second);
+          } else {
+            snprintf(ts, sizeof(ts), "+%us", (unsigned) (millis() / 1000));
+          }
+          char e[200];
+          const uint32_t now = millis();
+          if (prev.empty() || id(wp_slog_last_ms) == 0) {
+            snprintf(e, sizeof(e), "%s  %s %s  (nach ESP-Start)", ts, ico, t);
+          } else {
+            const unsigned sec = (unsigned) ((now - id(wp_slog_last_ms)) / 1000);
+            char d[32];
+            if (sec >= 3600) snprintf(d, sizeof(d), "%uh %02umin", sec / 3600, (sec % 3600) / 60);
+            else if (sec >= 60) snprintf(d, sizeof(d), "%umin %02us", sec / 60, sec % 60);
+            else snprintf(d, sizeof(d), "%us", sec);
+            snprintf(e, sizeof(e), "%s  %s %s  (vorher %s: %s)", ts, ico, t, prev.c_str(), d);
+          }
+          id(wp_slog_last_ms) = now;
+          auto &lg = id(wp_slog);
+          lg.insert(lg.begin(), std::string(e));
+          if (lg.size() > 10) lg.resize(10);
+          auto get = [&](size_t i) -> std::string { return i < lg.size() ? lg[i] : std::string("-"); };
+          id(wp_slog1).publish_state(get(0));
+          id(wp_slog2).publish_state(get(1));
+          id(wp_slog3).publish_state(get(2));
+          id(wp_slog4).publish_state(get(3));
+          id(wp_slog5).publish_state(get(4));
+          id(wp_slog6).publish_state(get(5));
+          id(wp_slog7).publish_state(get(6));
+          id(wp_slog8).publish_state(get(7));
+          id(wp_slog9).publish_state(get(8));
+          id(wp_slog10).publish_state(get(9));
