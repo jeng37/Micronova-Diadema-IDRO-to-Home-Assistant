@@ -1,5 +1,5 @@
 # ============================================================
-# MICRONOVA WOCHENPLAN - INCLUDE-MODUL V5.0 (WOCHENPLAN + EINMALIG + OFENUHR-SYNC + LEISTUNGSPLAN + OFENSTATUS LIVE + MODULATION + STATUS-LOG)
+# MICRONOVA WOCHENPLAN - INCLUDE-MODUL V5.1 (WOCHENPLAN + EINMALIG + OFENUHR-SYNC + LEISTUNGSPLAN + OFENSTATUS LIVE + STATUS-LOG)
 #
 # Einbinden in der Haupt-YAML unter packages:
 #     wochenplan: !include wochenplan.yaml
@@ -94,6 +94,9 @@
 #     Scans; 0xA2 ueber Sessions widerspruechlich (06.12. MOD=0, 16.12. MOD=1).
 #     Leistungsstufe aus Sensor stove_power_live (EEPROM 0x85, neue id in
 #     micronova-esp32.yaml). Hysterese 2 C + 6 s-Entprellung wie gehabt.
+#   V5.1 (18.12.): Falsche Modulationsableitung entfernt. RAM 0x21 = 4
+#     wird als Working ausgegeben; echte Modulation ist damit noch nicht
+#     separat erkennbar. Keine Aenderung an der Ofensteuerung.
 #   LASER (V4.5): 45 s nach dem Start wird der VL53L0X automatisch noch
 #     einmal geprueft (wie Knopf RESCAN), damit er nach einem Neustart
 #     nicht bis zu 5 min OFFLINE bleibt.
@@ -5551,31 +5554,10 @@ interval:
           if (std::isnan(r21)) return;
           const int v = (int) lroundf(r21);
 
-          // ---- MODULATION (16.12.2026, praezisiert) ----
-          // RAM 0x21 = 4 fuer "Working" UND "Modulation" (kein eigener Wert).
-          // Der Ofen moduliert, wenn Wasser >= Soll ERREICHT ist UND die
-          // eingestellte Leistungsstufe >= 2 ist: dann drosselt er von der
-          // Sollstufe auf Minimum -> Display "MODULATION".
-          // Bei Stufe 1 laeuft er schon auf Minimum, kann nicht drosseln
-          // -> Display bleibt "TRAVAILLE/Working", auch wenn Wasser > Soll.
-          // Belegt 16.12.: Soll 65 / Wasser 66 / Stufe 1 -> TRAVAILLE;
-          // gleiche Temp., Stufe 3 -> sofort MODULATION (0x85 bleibt 3).
-          // Hysterese 2 C gegen Flackern am Sollpunkt (mod_state gehalten).
-          static bool mod_state = false;
-          if (id(water_temp_live).has_state() && id(h2o_setpoint_live).has_state()) {
-            const float wt = id(water_temp_live).state;
-            const float sp = id(h2o_setpoint_live).state;
-            if (!std::isnan(wt) && !std::isnan(sp)) {
-              if (wt >= sp) mod_state = true;
-              else if (wt < sp - 2.0f) mod_state = false;
-            }
-          }
-          // Leistungsstufe < 2: keine Modulation moeglich (schon auf Minimum).
-          if (id(stove_power_live).has_state() && !std::isnan(id(stove_power_live).state)
-              && (int) lroundf(id(stove_power_live).state) < 2) {
-            mod_state = false;
-          }
-          const bool modul = mod_state;
+          // FIX V5.1 (18.12.2026): Keine unbestaetigte Modulationsberechnung.
+          // RAM 0x21 = 4 ist der gemeinsame Betriebszustand; Working
+          // ist die bisherige Rohwert-Bezeichnung, kein Nachweis fuer
+          // oder gegen Modulation. Ein eigenes Register ist noch offen.
 
           const char *t = nullptr;
           const char *ico = "❔";
@@ -5584,10 +5566,7 @@ interval:
             case 1: t = "Start"; ico = "🟠"; break;
             case 2: t = "Pellets loading"; ico = "🟠"; break;
             case 3: t = "Ignition"; ico = "🟠"; break;
-            case 4:
-              if (modul) { t = "Modulation"; ico = "🟢"; }
-              else       { t = "Working";    ico = "🔴"; }
-              break;
+            case 4: t = "Working"; ico = "🔴"; break;
             case 5: t = "Brazier cleaning"; ico = "🟡"; break;
             case 6: t = "Final cleaning"; ico = "🟡"; break;
             case 7: t = "H-OFF"; ico = "🟢"; break;
@@ -5601,17 +5580,7 @@ interval:
             t = ub;
           }
           const std::string prev = id(wp_stove_state).state;
-          // Entprellung NUR fuer Working <-> Modulation (6 s gleicher Wert),
-          // damit die Anzeige am Sollpunkt nicht springt.
-          static std::string wp_pend;
-          static uint32_t wp_pend_ms = 0;
-          if (prev == t) { wp_pend.clear(); return; }
-          if ((prev == "Working" || prev == "Modulation") &&
-              (strcmp(t, "Working") == 0 || strcmp(t, "Modulation") == 0)) {
-            if (wp_pend != t) { wp_pend = t; wp_pend_ms = millis(); return; }
-            if (millis() - wp_pend_ms < 6000) return;
-          }
-          wp_pend.clear();
+          if (prev == t) return;
           id(wp_stove_state).publish_state(t);
           ESP_LOGI("ofenstatus", "RAM 0x21 = %d -> %s", v, t);
 
