@@ -1,156 +1,176 @@
 ===============================================================================
  EXTRAFLAME DIADEMA IDRO  --  Micronova Register-Referenz / register reference
- Stand / status: 2026-12-18   (bestaetigt am Originaldisplay + Live-Scans)
+ Stand / status: 2026-12-18  (abgeglichen mit Technikermenue-Export)
+ Quelle / source: unser Projekt (ESPHome + Technikermenue A0, Export v2)
 ===============================================================================
-
- DE: Nur die hier als "bestaetigt" markierten Adressen sind fuer die Diadema IDRO
-     verifiziert. Technikerparameter-Adressen sind in OpenXtraflame NICHT
-     dokumentiert und muessen am Originaldisplay zugeordnet werden.
- EN: Only addresses marked "confirmed" are verified for the Diadema IDRO.
-     Technician parameter addresses are NOT documented in OpenXtraflame and
-     must be mapped at the original display.
+ Parameter-Uebersicht / parameter summary:  75 gesamt · 8 bestaetigt · 67 unbestaetigt
+ Legende / legend:
+   [OK]  am Display bestaetigt / confirmed at display
+   [ZU]  zugeordnet, aber NICHT am Display geprueft / mapped, not display-checked
+   [DIA] Diagnose/Kandidat, nur Anzeige / diagnostic, display only
+   [X]   geprueft und verworfen / tested and rejected
+   [RD]  nur lesen / read only       [?] unbekannt, keine Adresse / no address
 
 -------------------------------------------------------------------------------
  PROTOKOLL / PROTOCOL
 -------------------------------------------------------------------------------
-    Serial: 1200 baud, 8N2, TX-Echo verwerfen / discard_tx_echo
-
-    Location-Byte / command byte:
-        Read   RAM     0x00
-        Read   EEPROM  0x20
-        Write  RAM     0x80
-        Write  EEPROM  0xA0
-
+    1200 baud, 8N2, TX-Echo verwerfen / discard_tx_echo
+    Read  RAM 0x00 | Read  EEPROM 0x20 | Write RAM 0x80 | Write EEPROM 0xA0
     Pruefsumme / checksum = (location + address + value) & 0xFF
-
-    DE: RAM = fluechtig (Live-Werte).  EEPROM = dauerhaft (Parameter/Sollwerte).
-    EN: RAM = volatile (live values).  EEPROM = persistent (parameters/setpoints).
+    RAM + EEPROM je 256 Byte lesbar; Controller-Flash NICHT (Service-Kit 009278260)
 
 ===============================================================================
- RAM  --  LIVE-WERTE / LIVE VALUES   (Read 0x00)
+ RAM  --  LESEN / READ (location 0x00)
 ===============================================================================
- Adr   Inhalt / content              Umrechnung / conversion        Status
+ Adr   Inhalt / content                 Umrechnung/conversion        Status
 -------------------------------------------------------------------------------
- 0x01  Wassertemperatur / water      Wert / 2  = °C                 bestaetigt
- 0x5A  Abgastemperatur  / fumes      Wert      = °C                 bestaetigt
- 0x37  Luefter / fan                 ~ Wert*10+240 = U/min (RPM)    bestaetigt
- 0x34  Leistung (RAM) / power (RAM)  Rohwert Ofenleistung           beobachtet
- 0x21  Ofenstatus / stove status     siehe Tabelle unten            bestaetigt
- 0xB2  Live-Sollwert Wasser          Wert = °C (aktiver H2O-Soll)   bestaetigt
-       live water setpoint
- 0x3C  Wasserdruck / water pressure  auf dieser Karte IMMER 0       kein Sensor
-                                     (kein Drucksensor verbaut)     / no sensor
+ 0x01  Wassertemperatur / water temp    Wert/2 = °C                  [OK]
+ 0x21  Ofenstatus / stove status        siehe Tabelle unten          [OK]
+ 0x33  Alarmcode / alarm code           0x00 = kein Alarm (OX-Kand.)  [DIA]
+ 0x34  Leistung real / real power       1..16 (OX-Kandidat)           [DIA]
+ 0x37  Luefter / fan                    ~Wert*10+240 = U/min          [OK]
+ 0x5A  Abgastemperatur / fumes temp     Wert = °C                    [OK]
+ 0xB2  Live-Sollwert Wasser / live H2O  Wert = °C                    [OK]
+ 0x3C  Wasserdruck / water pressure     IMMER 0 (kein Sensor)        [X]
 -------------------------------------------------------------------------------
- Hinweis / note:
-   0x8D..0x9C ist KEIN ASCII-Displaytext (durch 3 RAM-Scans widerlegt).
-   0x8D..0x9C is NOT ASCII display text (disproven by 3 RAM scans).
+ RAM-Diagnose (Technikermenue Live-Diagnose, nur Anzeige):
+ 0x1A 0x1D 0x2E 0x45 0xC5  fuenf RAM-Kandidaten / five candidates    [DIA]
+ 0x32  (KEIN Modulations-Merker; zeigte 43 bei TRAVAILLE)            [X]
+ 0xA0  Diagnose                                                      [DIA]
+ 0xA2  Modulations-Flag? ueber Sessions widerspruechlich -> verworfen [X]
+ 0x8A 0xC3  Flag-Kandidaten (wackeln) / wobble                       [X]
+ Hinweis: 0x8D..0x9C ist KEIN ASCII-Displaytext (3 RAM-Scans).
 
  Ofenstatus / stove status (RAM 0x21):
-     0  Off / Aus
-     1  Start / Zuendung vorbereiten
-     2  Pellet laden / pellets loading
-     3  Zuendung / ignition
-     4  Working / Betrieb      <-- auch bei Modulation / also during modulation
-     5  Brazier cleaning / Brenntopfreinigung
-     6  Final cleaning / Endreinigung
-     7  H-OFF / Standby
-     8..10  Alarm
+   0 Off | 1 Start | 2 Pellet laden | 3 Zuendung | 4 Working (auch Modulation)
+   5 Brazier cleaning | 6 Final cleaning | 7 H-OFF/Standby | 8..10 Alarm
 
 ===============================================================================
- EEPROM  --  PARAMETER / SETPOINTS   (Read 0x20)
+ RAM  --  SCHREIBEN / WRITE (location 0x80)
 ===============================================================================
- Adr   Inhalt / content              Bereich / range                Status
--------------------------------------------------------------------------------
- 0x0C  H2O-Solltemperatur (= PG12)   °C                             bestaetigt
-       H2O setpoint
- 0x85  Leistungsstufe / power level  1..5                           bestaetigt
- 0xF8  Uhr: Tag / clock: day         1..7 (Mo..So)                  bestaetigt
- 0xF9  Uhr: Stunde / clock: hour     BCD                            bestaetigt
- 0xFA  Uhr: Minute / clock: minute   BCD                            bestaetigt
--------------------------------------------------------------------------------
- DE: Zaehler/Uhr-Bereiche 0xD0..0xEF und 0xF8..0xFD werden NIE zurueckgespielt.
- EN: Counter/clock ranges 0xD0..0xEF and 0xF8..0xFD are NEVER restored.
+ 0xE8 = 0x85 (133)   ON/OFF-Taste (Toggle)                           [OK]
+ 0x64 / 0x65 / 0x66  laufende Uhr Tag/Std/Min (binaer) - NUR diese   [OK]
 
 ===============================================================================
- SCHREIBEN / WRITING
+ EEPROM  --  PARAMETER (Read 0x20 / Write 0xA0)
 ===============================================================================
-    RAM   0xE8  = 0x85 (dez. 133)   ON/OFF-Taste (Toggle) / power key toggle
-    EEPROM 0x0C = 40..80            H2O-Solltemperatur setzen / set H2O setpoint
-    EEPROM 0x85 = 1..5              Leistungsstufe setzen   / set power level
-
-    DE: Nur EEPROM-Parameter schreiben, vorher Backup, nach dem Write ruecklesen.
-    EN: Only write EEPROM parameters, back up first, read back after each write.
-
-===============================================================================
- MODULATION  --  ERKENNUNG / DETECTION   (geloest / solved 2026-12-16)
-===============================================================================
- DE: Es gibt KEINEN eigenen Status fuer Modulation. RAM 0x21 = 4 gilt sowohl
-     fuer "Working" als auch fuer "Modulation". Das Display zeigt erst dann
-     MODULATION/MODULATION, wenn der Ofen tatsaechlich herunterregeln KANN:
-
-         MODULATION  =  Wasser >= Sollwert  UND  Leistungsstufe (0x85) >= 2
-
-     Auf Stufe 1 laeuft der Ofen bereits am Minimum -> er kann nicht weiter
-     modulieren -> Display bleibt "TRAVAILLE/Working", auch wenn Wasser > Soll.
-     Bewiesen: Soll 65 / Wasser 66 / Stufe 1 -> TRAVAILLE;
-               gleiche Temp, Stufe 3        -> MODULATION.
-
- EN: There is NO separate modulation state. RAM 0x21 = 4 covers both "Working"
-     and "Modulation". The display only shows MODULATION when the stove can
-     actually throttle down:
-
-         MODULATION  =  water >= setpoint  AND  power level (0x85) >= 2
-
-     At level 1 the stove is already at minimum -> cannot modulate -> display
-     stays "Working" even if water > setpoint.
-
-===============================================================================
- TECHNIKERMENUE / TECHNICIAN MENU   (Display-Code A0, Handbuch 00227596)
-===============================================================================
- DE: Die Menuestruktur ist bekannt; die meisten EEPROM-Adressen sind NICHT
-     dokumentiert und werden mit dem Zuordnungs-Assistenten am Display gefunden
-     (Wert am Display aendern -> Rescan -> geaenderte Adresse zuordnen).
- EN: The menu structure is known; most EEPROM addresses are undocumented and
-     are found with the mapping assistant (change a value at the display ->
-     rescan -> assign the changed address).
-
- Menue / menu     Bedeutung / meaning                         zugeordnet/mapped
+ Param  Adr   Umrechnung roh->Anzeige      Rohwert  Bedeutung              Status
  ------------------------------------------------------------------------------
- PG   Parametres generaux / general user parameters          16/16
-      davon bestaetigt / of which confirmed:
-         H2O (PG12)  = EEPROM 0x0C   H2O-Solltemperatur   bestaetigt
-         PWR         = EEPROM 0x85   Leistungsstufe 1..5  bestaetigt
- PF   Parametres d'usine / factory parameters                0/21  (A0)
- PI   Installateur / installer                               3/3
- PC   Donnees canalisee (Ventilator 2) / ducted data         0/4
- PE   Activer composants / component activation              4/4
- PH   Hydro (nicht im Handbuch / not in manual)              1/10
- PP   (nicht im Handbuch / not in manual)                    1/10
- PA   Config. ventil (Code 77) / valve config                1/5
+ BENUTZER / user:
+ H2O    0x0C  x1 = °C (65..80)             68       H2O-Solltemperatur     [OK]
+ PWR    0x85  x1 (1..5)                    1        Leistungsstufe         [OK]
+
+ PG  Paramètres généraux (16):
+ PG00   0x00  x4                           75(=300)                        [OK]
+ PG01   0x01  x0,025 = s                   20(=0,5s) Schnecke Zuendung     [OK]
+ PG02   0x02  x0,025 = s                   24       Schnecke               [ZU]
+ PG03   0x03  x0,025 = s                   21       Schnecke Pellet P1     [ZU]
+ PG04   0x04  x0,025 = s                   81       Schnecke Pellet P5     [ZU]
+ PG05   0x05  x10 = U/min                  140(=1400) Saugzug Zuendung ON  [ZU]
+ PG06   0x06  x10 = U/min                  175(=1750)                      [ZU]
+ PG07   0x07  x10 = U/min                  95(=950)  Saugzug P1            [ZU]
+ PG08   0x08  x10 = U/min                  190(=1900) Saugzug P5           [ZU]
+ PG09   0x09  roh / raw                    20                              [ZU]
+ PG10   0x0A  roh / raw                    24                              [ZU]
+ PG11   0x0B  roh / raw                    28                              [ZU]
+ PG12   0x0C  x1 = °C (= H2O)              68       H2O-Solltemperatur     [OK]
+ PG13   0x0D  roh / raw                    62                              [ZU]
+ PG14   0x0E  roh / raw                    50       Delta T OFF            [ZU]
+ PG15   0x0F  roh / raw                    70       Delta T ON             [ZU]
+
+ PF  Paramètres d'usine (21):  PF00..PF20  keine Adresse / no address     [?]
+
+ PI  Installateur (3):
+ PI00   0x36  x5, offset -45 = %           9(=0%)   Pellet-Korrektur P1-5  [OK]
+ PI01   0x37  x5, offset -45 = %           9(=0%)   Saugzug-Korrektur      [ZU]
+ PI02   0x38  x5, offset -45 = %           9(=0%)   Durchfluss-Korrektur   [ZU]
+
+ PC  Donnees canalisee (Vent. 2) (4):  PC00..PC03  keine Adresse          [?]
+     PC00 Ventil-2 P1 | PC01 P5 | PC02 OFF | PC03 Alarm
+
+ PE  Activer composants (4):
+ PE00   0x29  ON/OFF                       1(ON)    Encoder Saugzug        [ZU]
+ PE01   0x2A  ON/OFF                       1(ON)    Durchflussmesser       [ZU]
+ PE02   0x2B  ON/OFF                       1(ON)    Zuendkerze / bougie    [ZU]
+ PE03   0x2C  ON/OFF                       1(ON)    Serielle - GESPERRT!   [ZU]
+              "Serie OFF" wuerde den Bus abschalten -> NIE schreiben.
+
+ PH  Hydro (nicht im Handbuch) (10):
+ PH00   0x9F  x1 (75..85)                  80       Wassertemp.-Grenze?    [OK]
+ PH01..PH09  keine Adresse / no address                                   [?]
+
+ PP  (nicht im Handbuch) (10):
+ PP00   0x8E  x1 = s (5..15)               10       Zeit (Display 10")     [OK]
+ PP01..PP09  keine Adresse / no address                                   [?]
+
+ PA  Config. ventil (Code 77) (5):
+ PA00   0x2F  ON/OFF                       1(ON)                           [ZU]
+ PA01..PA04  keine Adresse / no address                                   [?]
  ------------------------------------------------------------------------------
- Nur am Originaldisplay / display-only (bewusst nicht fernsteuerbar):
-     - Alarm-Reset / Deblocage (Code 77)
-     - Werksreset / factory default (Code O1)
-     - Ausgangstest / output test
-     - "minus unter Soll" wird vom Display auf den Sollwert zurueckgesprungen
+ Hinweis: PE00 und PA00 sind beide Kandidaten fuer 0x29 bzw. 0x2F
+ (ON->OFF-Test) - am Display gegenpruefen. / both guess 0x29/0x2F.
 
 ===============================================================================
- BACKUP / SICHERUNG
+ EEPROM  --  ZAEHLERSPEICHER / COUNTERS (nur lesen, 16-bit = MSB*256+LSB)
 ===============================================================================
- DE: Ueber den Micronova-Bus sind nur RAM (256 Byte) + EEPROM (256 Byte) lesbar.
-     Das Ofenprogramm (Controller-Flash) ist ueber den Bus NICHT auslesbar.
-     ORIGINAL-Backup einmalig anlegen, AKTUELL wird nach jeder Aenderung gesichert.
- EN: Only RAM (256 B) + EEPROM (256 B) are readable over the Micronova bus.
-     The stove firmware (controller flash) is NOT readable over the bus.
-     Create the ORIGINAL backup once; AKTUELL is saved after every change.
+ Quelle OpenXtraflame (Black-Label), an der IDRO NICHT geprueft.
+   Heures P1   0xD1/0xD0    Heures P2 0xD3/0xD2    Heures P3 0xD5/0xD4     [RD]
+   Heures P4   0xD7/0xD6    Heures P5 0xD9/0xD8                            [RD]
+   Heures tot. 0xEB/0xEA    Allumage  0xEF/0xEE  (Zuendungen/ignitions)   [RD]
+ Zaehler/Uhr 0xD0..0xEF und 0xF8..0xFD werden NIE zurueckgeschrieben.
+
+===============================================================================
+ EEPROM  --  UHR / CLOCK + WOCHENPLAN / WEEKLY SCHEDULE
+===============================================================================
+ Uhr: 0xF8 Wochentag 1..7 | 0xF9 Stunde BCD | 0xFA Minute BCD             [OK]
+ Wochenplan / CHRONO:
+   0xB8        HABILITER CHRONO / Hauptschalter                           [OK]
+   0xB9..0xBC  Programm 1..4 aktiv                                        [OK]
+   0x4D+n*10   Programm n=0..3 Basis: P1=0x4D P2=0x57 P3=0x61 P4=0x6B     [OK]
+               je 9 Bytes; Zeit 0..143 = 00:00..23:50 (10 min); 0x90 = OFF
+   0x56/0x60/0x6A/0x74 = 0x4B   unbekannt, nie geschrieben                [?]
+
+===============================================================================
+ MODULATION  --  ERKENNUNG / DETECTION (geloest / solved 2026-12-16)
+===============================================================================
+ Kein eigener Status: RAM 0x21 = 4 fuer "Working" UND "Modulation".
+     MODULATION = Wasser >= Soll  UND  Leistungsstufe (0x85) >= 2
+ Auf Stufe 1 (Minimum) kann der Ofen nicht modulieren -> Display "Working".
+ Beweis: Soll 65/Wasser 66/Stufe 1 -> TRAVAILLE; gleiche Temp, Stufe 3 -> MOD.
+ Verworfen: 0x45 0x23 0x8A 0xC3 (wackeln), 0xA2 (sessionsabhaengig), 0x32.
+
+===============================================================================
+ ETAT POELE / STOVE STATE  (nur am Display, P3+P5 gleichzeitig)
+===============================================================================
+ 0 Abgastemp. | 1 Schneckenzeit | 2 Saugzugdrehzahl | 3 Timer | 4 Tanktemp.
+ 5 Durchfluss | 6 Leistung real (1-16) | 7 Zulufttemp. | 8 Raumsonde | 9 Druckwaechter
+
+===============================================================================
+ TECHNIKERMENUE / TECHNICIAN MENU (Display-Code A0, Handbuch 00227596)
+===============================================================================
+ Zugang / access: P6 -> mit P2 zu "REGLAGES TECHNICIEN" -> P6 -> P4 halten bis
+   "A0" -> P6. Blaettern P2/P3, aendern P4/P5, speichern P2, zurueck P1.
+ Zuordnungs-Assistent: Register aktualisieren -> "Als Vergleich merken" -> am
+   Display GENAU EINEN Parameter aendern + speichern -> erneut aktualisieren ->
+   geaenderte Adresse erscheint -> zuordnen (dann wird [ZU] zu [OK]).
+ Nur am Display / display-only:
+   Déblocage/Code 77 (hebt 60 s alle Sicherheitskontrollen auf), Effacer alarmes
+   (77), Default/Code O1 (Werkswerte, Zaehler bleiben; vorher Backup!), Test
+   sorties (ab V3 entfernt), Load/Chargement (P2+P5 in OFF), Controle debit.
+ Firmware: "FIRMWARE Vxx" oben in jeder Parameterliste; keine Busadresse.
+
+===============================================================================
+ BACKUP (Home Assistant)
+===============================================================================
+ /config/esphome/micronova_backup/ (micronova_backup_ha.yaml). ORIGINAL einmalig,
+ nie ueberschrieben; AKTUELL nach jeder Aenderung + Verlauf, beim ESP32-Neustart
+ wieder eingelesen. "Alles auf Original" schreibt Originalwerte zurueck (ausser
+ Zaehler/Uhr 0xD0..0xEF, 0xF8..0xFD).
 
 ===============================================================================
  QUELLEN / SOURCES
 ===============================================================================
-   - OpenXtraflame (Isno-Open)        Protokoll + Register-Recherche
-   - philibertc/micronova_controller  Hardware-Basis
-   - Jorre05/micronova                ESPHome-Komponenten-Basis
-   - Extraflame Technikerhandbuch 00227596
-   Projekt / project:
-     https://github.com/jeng37/Micronova-Diadema-IDRO-to-Home-Assistant
+   OpenXtraflame (Isno-Open) · philibertc/micronova_controller ·
+   Jorre05/micronova · Extraflame Technikerhandbuch 00227596
+   Projekt: https://github.com/jeng37/Micronova-Diadema-IDRO-to-Home-Assistant
 ===============================================================================
