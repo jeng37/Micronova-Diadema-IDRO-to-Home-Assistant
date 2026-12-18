@@ -1,0 +1,1296 @@
+views:
+- title: 🔥 Übersicht
+  path: logamatic
+  type: panel
+  cards:
+  - type: vertical-stack
+    cards:
+    - type: markdown
+      content: '# 🔥 Logamatic 2107
+
+        **Heizung · Warmwasser · Pelletkessel**'
+    - type: markdown
+      content: '## 🔥 Heizstatus & Kessel'
+    - type: custom:stack-in-card
+      mode: vertical
+      cards:
+      - type: markdown
+        content: '### 🔥 Wärmeerzeuger Status'
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+        - type: custom:mushroom-template-card
+          entity: sensor.logamatic_kessel_betrieb_betrieb_stufe1
+          primary: Buderus Heizöl
+          secondary: "{% if states('sensor.logamatic_kessel_betrieb_betrieb_stufe1') | int(0) > 0 %}\n  \U0001F525 Ölbrenner EIN\n{% else %}\n  ⚪ Ölbrenner AUS\n{% endif %}"
+          icon: mdi:fire
+          icon_color: "{% if states('sensor.logamatic_kessel_betrieb_betrieb_stufe1') | int(0) > 0 %}\n  red\n{% else %}\n  grey\n{% endif %}"
+          tap_action:
+            action: more-info
+        - type: custom:mushroom-template-card
+          entity: sensor.living_room_micronova_esp32_ofenstatus_live
+          primary: Micronova Pellet
+          secondary: "{% set s = states('sensor.living_room_micronova_esp32_ofenstatus_live') %}\n{% set sl = s | lower %}\n{% set active = (\n  sl == 'working'\n  or 'modulation' in sl\n  or sl in ['start','ignition','pellets loading','brazier cleaning','final cleaning']\n) %}\n{% if active %}\n  \U0001F525 {{ s | upper }}\n{% else %}\n  ⚪ {{ s | upper }}\n{% endif %}"
+          icon: mdi:fire-circle
+          icon_color: "{% set sl = states('sensor.living_room_micronova_esp32_ofenstatus_live') | lower %}\n{% if sl == 'working' %}\n  red\n{% elif 'modulation' in sl %}\n  green\n{% elif sl in ['start','ignition','pellets loading'] %}\n  orange\n{% elif sl in ['brazier cleaning','final cleaning'] %}\n  amber\n{% else %}\n  grey\n{% endif %}"
+          tap_action:
+            action: more-info
+    - type: custom:stack-in-card
+      mode: vertical
+      cards:
+      - type: custom:mushroom-template-card
+        entity: sensor.logamatic_kessel_betrieb_betrieb_stufe1
+        primary: Aktiver Wärmeerzeuger
+        secondary: "{% set oil = states('sensor.logamatic_kessel_betrieb_betrieb_stufe1') | int(0) > 0 %} {% set oil_req = states('sensor.logamatic_brenner_ansteuerung') | int(0) > 0 %} {% set oil_fault = states('sensor.logamatic_kessel_fehler_brennerstoerung') | int(0) > 0 %} {% set p = states('sensor.living_room_micronova_esp32_ofenstatus_live') %} {% set pl = p | lower %} {% set pellet = (\n  pl == 'working'\n  or 'modulation' in pl\n  or pl in ['start','ignition','pellets loading','brazier cleaning','final cleaning']\n) %} {% if oil and pellet %}\n  \U0001F525 Ölbrenner + Pellet EIN\n{% elif oil %}\n  \U0001F525 Ölbrenner EIN\n{% elif pellet %}\n  \U0001F525 Pellet / Micronova EIN · {{ p | upper }}\n{% elif oil_req and oil_fault %}\n  \U0001F7E0 Wärmeanforderung · Öl nicht verfügbar\n{% elif oil_req %}\n  \U0001F7E1 Ölbrenner angefordert\n{% else %}\n  ⚪ Wärmeerzeuger AUS\n{% endif %}"
+        icon: "{% set oil = states('sensor.logamatic_kessel_betrieb_betrieb_stufe1') | int(0) > 0 %} {% set pl = states('sensor.living_room_micronova_esp32_ofenstatus_live') | lower %} {% set pellet = (\n  pl == 'working'\n  or 'modulation' in pl\n  or pl in ['start','ignition','pellets loading','brazier cleaning','final cleaning']\n) %} {% if oil %}\n  mdi:fire\n{% elif pellet %}\n  mdi:fire-circle\n{% else %}\n  mdi:fire-off\n{% endif %}"
+        icon_color: "{% set oil = states('sensor.logamatic_kessel_betrieb_betrieb_stufe1') | int(0) > 0 %} {% set pl = states('sensor.living_room_micronova_esp32_ofenstatus_live') | lower %} {% set pellet = (\n  pl == 'working'\n  or 'modulation' in pl\n  or pl in ['start','ignition','pellets loading','brazier cleaning','final cleaning']\n) %} {% if oil %}\n  red\n{% elif pellet %}\n  orange\n{% else %}\n  grey\n{% endif %}"
+        tap_action:
+          action: more-info
+      - type: custom:stack-in-card
+        mode: vertical
+        cards:
+        - type: markdown
+          content: '### 🔧 Wärmeerzeuger · Logamatic Details'
+        - type: entities
+          show_header_toggle: false
+          state_color: true
+          entities:
+          - entity: sensor.logamatic_brenner_ansteuerung
+            color: '#FF7043'
+            card_mod:
+              style: ":host {\n  --card-mod-icon-color: #FF7043;\n  --card-mod-icon-dim: none;\n}\n"
+            name: Öl-Anforderung der Logamatic
+            icon: mdi:call-made
+          - type: custom:mushroom-template-card
+            entity: sensor.logamatic_kessel_betrieb_kesselschutz
+            primary: Kesselschutz
+            secondary: "{% set s = states('sensor.logamatic_kessel_betrieb_kesselschutz') | lower %}\n{% if s in ['an','ein','on','1'] %}\n  \U0001F7E0 AKTIV · Kesselschutz greift ein\n{% elif s in ['aus','off','0'] %}\n  AUS · Normalbetrieb\n{% else %}\n  Status: {{ states('sensor.logamatic_kessel_betrieb_kesselschutz') }}\n{% endif %}"
+            icon: "{% set s = states('sensor.logamatic_kessel_betrieb_kesselschutz') | lower %}\n{% if s in ['an','ein','on','1'] %}\n  mdi:shield-alert\n{% else %}\n  mdi:shield-check-outline\n{% endif %}"
+            icon_color: "{% set s = states('sensor.logamatic_kessel_betrieb_kesselschutz') | lower %}\n{% if s in ['an','ein','on','1'] %}\n  orange\n{% else %}\n  grey\n{% endif %}"
+            tap_action:
+              action: more-info
+          - type: custom:mushroom-template-card
+            entity: sensor.logamatic_ww_bw2_vorrang
+            primary: Warmwasser-Vorrang
+            secondary: "{% set s = states('sensor.logamatic_ww_bw2_vorrang') | lower %}\n{% if s in ['an','ein','on','1'] %}\n  \U0001F7E2 EIN\n{% elif s in ['aus','off','0'] %}\n  AUS\n{% else %}\n  Status: {{ states('sensor.logamatic_ww_bw2_vorrang') }}\n{% endif %}"
+            icon: mdi:water-boiler
+            icon_color: "{% set s = states('sensor.logamatic_ww_bw2_vorrang') | lower %}\n{% if s in ['an','ein','on','1'] %}\n  green\n{% else %}\n  grey\n{% endif %}"
+            tap_action:
+              action: more-info
+          - entity: sensor.logamatic_kessel_betrieb_leistung_hoch
+            color: '#FFB300'
+            card_mod:
+              style: ":host {\n  --card-mod-icon-color: #FFB300;\n  --card-mod-icon-dim: none;\n}\n"
+            name: Logamatic Leistungsflag
+            icon: mdi:gauge
+  visible:
+  - user: 98b61aa1d8b44dc2a5c48e43b27991cc
+  - user: 761499f1b2454af28d88ccacadb5e084
+- title: 🌡️ Warmwasser
+  path: logamatic-ww
+  type: panel
+  cards:
+  - type: vertical-stack
+    cards:
+    - type: markdown
+      content: '# 🔥 Logamatic 2107
+
+        **Heizung · Warmwasser · Pelletkessel**'
+    - type: vertical-stack
+      cards:
+      - type: custom:mushroom-title-card
+        title: 🌡️ Temperaturen & Warmwasser
+        subtitle: Logamatic 2107
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+        - type: custom:mushroom-template-card
+          primary: Außen
+          secondary: '{% set t = states(''sensor.logamatic_aussentemperatur'') %}
+
+            {% set tr = states(''sensor.aussentemperatur_trend'') %}
+
+            {{ t }} °C · {% if tr == ''steigend'' %}↗ steigend{% elif tr == ''fallend'' %}↘ fallend{% else %}→ konstant{% endif %}'
+          icon: mdi:home-thermometer-outline
+          entity: sensor.logamatic_aussentemperatur
+          icon_color: "{% set t = states('sensor.logamatic_aussentemperatur') | float(0) %} {% if t <= 0 %}\n  purple\n{% elif t < 15 %}\n  amber\n{% elif t < 25 %}\n  green\n{% else %}\n  orange\n{% endif %}\n"
+          tap_action:
+            action: more-info
+          multiline_secondary: false
+        - type: custom:mushroom-template-card
+          primary: Kessel
+          secondary: "{% set ist = states('sensor.logamatic_kessel_vorlaufisttemperatur') %}\n{% set oil = states('sensor.logamatic_kessel_betrieb_betrieb_stufe1') | int(0) > 0 %}\n{% set p = states('sensor.living_room_micronova_esp32_ofenstatus_live') %}\n{% set pl = p | lower %}\n{% set pellet = (\n  pl == 'working'\n  or 'modulation' in pl\n  or pl in ['start','ignition','pellets loading','brazier cleaning','final cleaning']\n) %}\n{% if oil and pellet %}\n  Ist {{ ist }} °C · Öl + Pellet aktiv\n{% elif oil %}\n  Ist {{ ist }} °C · Ölbrenner aktiv\n{% elif pellet %}\n  Ist {{ ist }} °C · Pellet aktiv\n{% else %}\n  Ist {{ ist }} °C · kein Wärmeerzeuger aktiv\n{% endif %}"
+          icon: mdi:water-boiler
+          entity: sensor.logamatic_kessel_vorlaufisttemperatur
+          icon_color: "{% set t = states('sensor.logamatic_kessel_vorlaufisttemperatur') | float(0) %} {% if t >= 60 %}\n  red\n{% elif t >= 40 %}\n  orange\n{% else %}\n  amber\n{% endif %}\n"
+          tap_action:
+            action: more-info
+        - type: custom:mushroom-template-card
+          primary: HK1 Vorlauf
+          secondary: Ist {{ states('sensor.logamatic_hk1_vorlaufisttemperatur') }} °C · Soll {{ states('sensor.logamatic_hk1_vorlaufsolltemperatur') }} °C
+          icon: mdi:radiator
+          entity: sensor.logamatic_hk1_vorlaufisttemperatur
+          icon_color: "{% set t = states('sensor.logamatic_hk1_vorlaufisttemperatur') | float(0) %} {% if t >= 50 %}\n  red\n{% elif t >= 35 %}\n  orange\n{% elif t >= 20 %}\n  amber\n{% else %}\n  purple\n{% endif %}\n"
+          tap_action:
+            action: more-info
+        - type: custom:mushroom-template-card
+          primary: Warmwasser
+          secondary: "{% set ist = states('sensor.logamatic_ww_isttemperatur') %} {% set direkt = states('number.logamatic_ww_temperatur') %} {% set ns = namespace(soll='') %}\n{# dewenni/KM271: Config-Wert WW_Temperatur = echter WW-Sollwert #} {% if direkt not in ['unknown', 'unavailable', 'none', ''] %}\n  {% set v = direkt | float(-999) %}\n  {% if v >= 30 and v <= 60 %}\n    {% set ns.soll = v %}\n  {% endif %}\n{% endif %}\n{# Fallback nur auf plausible WW-number-Entities #} {% if ns.soll == '' %}\n  {% for e in states.number %}\n    {% set n = (e.name | default('', true)) | lower %}\n    {% set eid = e.entity_id | lower %}\n    {% set v = e.state | float(-999) %}\n    {% if\n        (\n          'ww_temperatur' in eid\n          or 'warmwassersolltemperatur' in n\n          or ('warmwasser' in n and ('soll' in n or 'temperatur' in n))\n        )\n        and v >= 30 and v <= 60\n    %}\n      {% set ns.soll = v %}\n    {% endif %}\n  {% endfor %}\n{% endif %}\n{% if ist in ['unknown',\
+            \ 'unavailable', 'none', ''] %}\n  ⚠️ WW-Istwert nicht verfügbar\n{% elif ns.soll != '' %}\n  Ist {{ ist }} °C · Soll {{ ns.soll | round(0) }} °C\n{% else %}\n  Ist {{ ist }} °C · ⚠️ Sollwert nicht verfügbar\n{% endif %}"
+          icon: mdi:water-thermometer
+          entity: sensor.logamatic_ww_isttemperatur
+          icon_color: "{% set t = states('sensor.logamatic_ww_isttemperatur') | float(0) %} {% if t >= 55 %}\n  red\n{% elif t >= 45 %}\n  orange\n{% elif t >= 35 %}\n  amber\n{% else %}\n  purple\n{% endif %}\n"
+          tap_action:
+            action: more-info
+        - type: custom:mushroom-template-card
+          entity: select.local_tech_logamatic_ww_aufbereitung
+          primary: Warmwasseraufbereitung
+          secondary: "{% set s = states('select.local_tech_logamatic_ww_aufbereitung') %}\n{% if s | lower in ['an','ein','on','1'] %}\n  \U0001F7E2 AN\n{% elif s | lower in ['aus','off','0'] %}\n  ⚪ AUS\n{% else %}\n  Status: {{ s }}\n{% endif %}"
+          icon: mdi:water-boiler
+          icon_color: "{% set s = states('select.local_tech_logamatic_ww_aufbereitung') | lower %}\n{% if s in ['an','ein','on','1'] %}\n  orange\n{% else %}\n  grey\n{% endif %}"
+          tap_action:
+            action: more-info
+        - type: custom:mushroom-template-card
+          entity: sensor.logamatic_ww_bw2_laden
+          primary: WW-Vorrang · Ladepumpe
+          secondary: "{% set s = states('sensor.logamatic_ww_bw2_laden') %}\n{% if s | lower in ['an','ein','on','1'] %}\n  \U0001F7E2 AN · Warmwasser wird geladen\n{% elif s | lower in ['aus','off','0'] %}\n  ⚪ AUS\n{% else %}\n  Status: {{ s }}\n{% endif %}"
+          icon: mdi:pump
+          icon_color: "{% set s = states('sensor.logamatic_ww_bw2_laden') | lower %}\n{% if s in ['an','ein','on','1'] %}\n  green\n{% else %}\n  grey\n{% endif %}"
+          tap_action:
+            action: more-info
+        - type: custom:mushroom-template-card
+          primary: Zirkulationspumpe
+          secondary: "{% set s = states('sensor.logamatic_ww_pumpentyp_zirkulationspumpe') | lower %} {% if s in ['an', 'ein', 'on'] %}\n  \U0001F7E2 Pumpe läuft\n{% elif s in ['aus', 'off'] %}\n  ⚫ Pumpe aus\n{% else %}\n  ⚠️ Status: {{ states('sensor.logamatic_ww_pumpentyp_zirkulationspumpe') }}\n{% endif %}\n"
+          icon: mdi:pump
+          entity: sensor.logamatic_ww_pumpentyp_zirkulationspumpe
+          icon_color: "{% set s = states('sensor.logamatic_ww_pumpentyp_zirkulationspumpe') | lower %} {% if s in ['an', 'ein', 'on'] %}\n  green\n{% elif s in ['aus', 'off'] %}\n  grey\n{% else %}\n  red\n{% endif %}\n"
+          tap_action:
+            action: more-info
+        - type: custom:mushroom-template-card
+          primary: Zirkulationsmodus
+          secondary: 'Modus: {{ states(''select.logamatic_ww_zirkulation'') }}'
+          icon: mdi:water-sync
+          entity: select.logamatic_ww_zirkulation
+          icon_color: "{% set s = states('select.logamatic_ww_zirkulation') | lower %} {% if s == 'an' %}\n  green\n{% elif s == 'aus' %}\n  grey\n{% else %}\n  amber\n{% endif %}\n"
+          tap_action:
+            action: more-info
+  visible:
+  - user: 98b61aa1d8b44dc2a5c48e43b27991cc
+  - user: 761499f1b2454af28d88ccacadb5e084
+- title: ♨️ Heizkreis HK1
+  path: logamatic-hk1
+  type: panel
+  cards:
+  - type: vertical-stack
+    cards:
+    - type: markdown
+      content: '# 🔥 Logamatic 2107
+
+        **Heizung · Warmwasser · Pelletkessel**'
+    - type: vertical-stack
+      cards:
+      - type: markdown
+        content: '## ♨️ Heizkreis HK1 · Räume & Heizung'
+      - type: thermostat
+        entity: climate.home_chauffage_cuisine_cuisine
+        name: 🎯 Cuisine (Ersatz für Flur)
+        show_current_as_primary: true
+      - type: thermostat
+        entity: climate.living_room_chauffage_living_new
+        name: 🎯 Wohnzimmer (Priorität)
+      - type: entities
+        show_header_toggle: false
+        entities:
+        - entity: sensor.logamatic_hk1_raumsolltemperatur
+          color: '#FFB300'
+          card_mod:
+            style: ":host {\n  --card-mod-icon-color: #FFB300;\n  --card-mod-icon-dim: none;\n}\n"
+          name: Raum Soll (Buderus)
+        - entity: sensor.nspanelliving_temperature
+          color: '#FB8C00'
+          card_mod:
+            style: ":host {\n  --card-mod-icon-color: #FB8C00;\n  --card-mod-icon-dim: none;\n}\n"
+          name: Wohnzimmer Ist (NSPanel)
+        - entity: sensor.nspanelhal_temperature
+          color: '#8E24AA'
+          card_mod:
+            style: ":host {\n  --card-mod-icon-color: #8E24AA;\n  --card-mod-icon-dim: none;\n}\n"
+          name: Flur Ist (NSPanel)
+        - type: divider
+        - entity: sensor.logamatic_hk1_pumpe
+          color: '#43A047'
+          card_mod:
+            style: ":host {\n  --card-mod-icon-color: #43A047;\n  --card-mod-icon-dim: none;\n}\n"
+          name: HK1 Heizkreispumpe
+          icon: mdi:pump
+        - type: divider
+        - entity: sensor.logamatic_hk1_heizkennlinie_10_grad
+          color: '#66BB6A'
+          card_mod:
+            style: ":host {\n  --card-mod-icon-color: #66BB6A;\n  --card-mod-icon-dim: none;\n}\n"
+          name: Heizkennlinie +10 °C
+        - entity: sensor.logamatic_hk1_heizkennlinie_0_grad
+          color: '#F9A825'
+          card_mod:
+            style: ":host {\n  --card-mod-icon-color: #F9A825;\n  --card-mod-icon-dim: none;\n}\n"
+          name: Heizkennlinie 0 °C
+        - entity: sensor.logamatic_hk1_heizkennlinie_10_grad_2
+          color: '#EF6C00'
+          card_mod:
+            style: ":host {\n  --card-mod-icon-color: #EF6C00;\n  --card-mod-icon-dim: none;\n}\n"
+          name: Heizkennlinie −10 °C
+    - type: entities
+      title: 🧠 HK1 Auto-Tuning
+      show_header_toggle: false
+      state_color: true
+      entities:
+      - entity: input_boolean.hk1_autotune_enable
+        color: '#7B1FA2'
+        card_mod:
+          style: ":host {\n  --card-mod-icon-color: #7B1FA2;\n  --card-mod-icon-dim: none;\n}\n"
+        name: Auto-Tuning aktiv
+        icon: mdi:robot-happy-outline
+      - type: divider
+      - entity: input_select.hk1_source_1_temperature
+        color: '#F9A825'
+        card_mod:
+          style: ":host {\n  --card-mod-icon-color: #F9A825;\n  --card-mod-icon-dim: none;\n}\n"
+        name: Quelle 1 · Temperatursensor
+        icon: mdi:thermometer
+      - entity: input_select.hk1_source_1_thermostat
+        color: '#F57C00'
+        card_mod:
+          style: ":host {\n  --card-mod-icon-color: #F57C00;\n  --card-mod-icon-dim: none;\n}\n"
+        name: Quelle 1 · Thermostat
+        icon: mdi:thermostat
+      - entity: binary_sensor.hk1_source_1_active
+        color: '#43A047'
+        card_mod:
+          style: ":host {\n  --card-mod-icon-color: #43A047;\n  --card-mod-icon-dim: none;\n}\n"
+        name: Quelle 1 · Aktiv
+        icon: mdi:radiator
+      - entity: sensor.hk1_source_1_delta
+        color: '#EF6C00'
+        card_mod:
+          style: ":host {\n  --card-mod-icon-color: #EF6C00;\n  --card-mod-icon-dim: none;\n}\n"
+        name: Quelle 1 · Bedarf
+        icon: mdi:thermometer-chevron-up
+      - type: divider
+      - entity: input_select.hk1_source_2_temperature
+        color: '#8E24AA'
+        card_mod:
+          style: ":host {\n  --card-mod-icon-color: #8E24AA;\n  --card-mod-icon-dim: none;\n}\n"
+        name: Quelle 2 · Temperatursensor
+        icon: mdi:thermometer
+      - entity: input_select.hk1_source_2_thermostat
+        color: '#AB47BC'
+        card_mod:
+          style: ":host {\n  --card-mod-icon-color: #AB47BC;\n  --card-mod-icon-dim: none;\n}\n"
+        name: Quelle 2 · Thermostat
+        icon: mdi:thermostat
+      - entity: binary_sensor.hk1_source_2_active
+        color: '#43A047'
+        card_mod:
+          style: ":host {\n  --card-mod-icon-color: #43A047;\n  --card-mod-icon-dim: none;\n}\n"
+        name: Quelle 2 · Aktiv
+        icon: mdi:radiator
+      - entity: sensor.hk1_source_2_delta
+        color: '#FB8C00'
+        card_mod:
+          style: ":host {\n  --card-mod-icon-color: #FB8C00;\n  --card-mod-icon-dim: none;\n}\n"
+        name: Quelle 2 · Bedarf
+        icon: mdi:thermometer-chevron-up
+      - type: divider
+      - entity: binary_sensor.hk1_autotune_valid
+        color: '#43A047'
+        card_mod:
+          style: ":host {\n  --card-mod-icon-color: #43A047;\n  --card-mod-icon-dim: none;\n}\n"
+        name: Berechnung gültig
+        icon: mdi:check-decagram
+      - entity: sensor.hk1_master_delta
+        color: '#F9A825'
+        card_mod:
+          style: ":host {\n  --card-mod-icon-color: #F9A825;\n  --card-mod-icon-dim: none;\n}\n"
+        name: Gesamtbedarf (70/30)
+        icon: mdi:scale-balance
+      - entity: sensor.hk1_heating_reason
+        color: '#8E24AA'
+        card_mod:
+          style: ":host {\n  --card-mod-icon-color: #8E24AA;\n  --card-mod-icon-dim: none;\n}\n"
+        name: Aktuelle Heizentscheidung
+        icon: mdi:comment-text-outline
+  visible:
+  - user: 98b61aa1d8b44dc2a5c48e43b27991cc
+  - user: 761499f1b2454af28d88ccacadb5e084
+- title: 🛢️ Puffer
+  path: logamatic-puffer
+  type: panel
+  cards:
+  - type: vertical-stack
+    cards:
+    - type: markdown
+      content: '# 🔥 Logamatic 2107
+
+        **Heizung · Warmwasser · Pelletkessel**'
+    - type: markdown
+      content: '## 🛢️ Puffer & Pufferpumpe'
+    - type: custom:stack-in-card
+      mode: vertical
+      cards:
+      - type: markdown
+        content: '## ♨️ Puffersteuerung
+
+          '
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+        - type: custom:mushroom-template-card
+          entity: sensor.puffer_thermostat_ds18b20_2_temperature
+          primary: Puffer 1 · IST
+          secondary: "{% set v = states('sensor.puffer_thermostat_ds18b20_2_temperature') %} {% if v in ['unknown', 'unavailable', 'none', ''] %}\n  ⚠️ Kein Messwert\n{% else %}\n  {{ v }} °C\n{% endif %}"
+          icon: mdi:storage-tank
+          icon_color: "{% set v = states('sensor.puffer_thermostat_ds18b20_2_temperature') %} {% set soll = states('input_number.pufferpumpe_einschalt_temperatur') | float(65) %} {% if v in ['unknown', 'unavailable', 'none', ''] %}\n  red\n{% else %}\n  {% set t = v | float(0) %}\n  {% if t >= soll %}\n    green\n  {% elif t >= soll - 10 %}\n    orange\n  {% else %}\n    purple\n  {% endif %}\n{% endif %}"
+          tap_action:
+            action: more-info
+        - type: custom:mushroom-template-card
+          entity: sensor.puffer_thermostat_ds18b20_1_temperature
+          primary: Puffer 2 · IST
+          secondary: "{% set v = states('sensor.puffer_thermostat_ds18b20_1_temperature') %} {% if v in ['unknown', 'unavailable', 'none', ''] %}\n  ⚠️ Kein Messwert\n{% else %}\n  {{ v }} °C\n{% endif %}"
+          icon: mdi:storage-tank
+          icon_color: "{% set v = states('sensor.puffer_thermostat_ds18b20_1_temperature') %} {% set soll = states('input_number.pufferpumpe_einschalt_temperatur') | float(65) %} {% if v in ['unknown', 'unavailable', 'none', ''] %}\n  red\n{% else %}\n  {% set t = v | float(0) %}\n  {% if t >= soll %}\n    green\n  {% elif t >= soll - 10 %}\n    orange\n  {% else %}\n    purple\n  {% endif %}\n{% endif %}"
+          tap_action:
+            action: more-info
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+        - type: custom:mushroom-template-card
+          entity: switch.puffer_thermostat_pufferpumpe
+          primary: Pumpe · THR316D
+          secondary: "{% if is_state('switch.puffer_thermostat_pufferpumpe', 'on') %}\n  \U0001F7E2 EIN · Relais aktiv\n{% elif is_state('switch.puffer_thermostat_pufferpumpe', 'off') %}\n  \U0001F534 AUS · Relais aus\n{% else %}\n  ⚠️ Status nicht verfügbar\n{% endif %}"
+          icon: "{% if is_state('switch.puffer_thermostat_pufferpumpe', 'on') %}\n  mdi:pump\n{% else %}\n  mdi:pump-off\n{% endif %}"
+          icon_color: "{% if is_state('switch.puffer_thermostat_pufferpumpe', 'on') %}\n  green\n{% elif is_state('switch.puffer_thermostat_pufferpumpe', 'off') %}\n  red\n{% else %}\n  orange\n{% endif %}"
+          tap_action:
+            action: more-info
+        - type: custom:mushroom-template-card
+          entity: sensor.living_room_micronova_esp32_ofenstatus_live
+          primary: Pellet · Ofenstatus
+          secondary: "{% set s = states('sensor.living_room_micronova_esp32_ofenstatus_live') %} {% set sl = s | lower %} {% if sl in ['unknown', 'unavailable'] %} ⚠️ Nicht verfügbar {% elif sl == 'working' %}\n  \U0001F534 WORKING\n{% elif 'modulat' in sl %}\n  \U0001F7E2 {{ s | upper }}\n{% elif sl in ['h-off', 'h off', 'hoff', 'standby'] %}\n  \U0001F7E2 {{ s | upper }}\n{% elif sl in ['start', 'pellets loading', 'ignition'] %}\n  \U0001F7E0 {{ s | upper }}\n{% elif sl in ['brazier cleaning', 'final cleaning'] %}\n  \U0001F7E1 {{ s | upper }}\n{% elif sl == 'off' %}\n  ⚪ OFF\n{% elif 'alarm' in sl or 'no pellets' in sl or 'no ignition' in sl %}\n  \U0001F534 {{ s | upper }}\n{% else %}\n  ⚪ {{ s | upper }}\n{% endif %}"
+          icon: mdi:fire
+          icon_color: "{% set s = states('sensor.living_room_micronova_esp32_ofenstatus_live') | lower %} {% if s == 'working' %}\n  red\n{% elif 'modulat' in s or s in ['h-off', 'h off', 'hoff', 'standby'] %}\n  green\n{% elif s in ['start', 'pellets loading', 'ignition'] %}\n  orange\n{% elif s in ['brazier cleaning', 'final cleaning'] %}\n  amber\n{% elif 'alarm' in s or 'no pellets' in s or 'no ignition' in s %}\n  red\n{% else %}\n  grey\n{% endif %}"
+          tap_action:
+            action: more-info
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+        - type: custom:mushroom-template-card
+          entity: binary_sensor.hk2_pumpe_ldr_hk2_pumpe_ldr
+          primary: Pumpe · physisch (LDR)
+          secondary: "{% if is_state('binary_sensor.hk2_pumpe_ldr_hk2_pumpe_ldr', 'on') %}\n  \U0001F7E2 Pumpe physisch in Betrieb\n{% elif is_state('binary_sensor.hk2_pumpe_ldr_hk2_pumpe_ldr', 'off') %}\n  ⚫ Pumpe physisch aus\n{% else %}\n  ⚠️ LDR nicht verfügbar\n{% endif %}"
+          icon: mdi:brightness-6
+          icon_color: "{% if is_state('binary_sensor.hk2_pumpe_ldr_hk2_pumpe_ldr', 'on') %}\n  green\n{% elif is_state('binary_sensor.hk2_pumpe_ldr_hk2_pumpe_ldr', 'off') %}\n  grey\n{% else %}\n  orange\n{% endif %}"
+          tap_action:
+            action: more-info
+        - type: custom:mushroom-template-card
+          entity: binary_sensor.hk2_pumpe_ldr_hk2_pumpe_ldr
+          primary: Relais / LDR · Live-Kontrolle
+          secondary: "{% set r = states('switch.puffer_thermostat_pufferpumpe') %} {% set l = states('binary_sensor.hk2_pumpe_ldr_hk2_pumpe_ldr') %} {% if r not in ['on', 'off'] or l not in ['on', 'off'] %}\n  ⚠️ STATUS UNBEKANNT · Relais: {{ r | upper }} · LDR: {{ l | upper }}\n{% elif r == l and r == 'on' %}\n  \U0001F7E2 OK · Relais EIN · LDR erkennt leuchtende LED\n{% elif r == l and r == 'off' %}\n  ⚪ OK · Relais AUS · LDR erkennt keine LED\n{% elif r == 'on' %}\n  \U0001F534 ABWEICHUNG · Relais EIN · LDR meldet AUS\n{% else %}\n  \U0001F7E0 ABWEICHUNG · Relais AUS · LDR meldet EIN\n{% endif %}"
+          multiline_secondary: true
+          icon: "{% set r = states('switch.puffer_thermostat_pufferpumpe') %} {% set l = states('binary_sensor.hk2_pumpe_ldr_hk2_pumpe_ldr') %} {% if r not in ['on', 'off'] or l not in ['on', 'off'] %}\n  mdi:help-circle-outline\n{% elif r == l %}\n  mdi:check-circle\n{% else %}\n  mdi:alert-circle\n{% endif %}"
+          icon_color: "{% set r = states('switch.puffer_thermostat_pufferpumpe') %} {% set l = states('binary_sensor.hk2_pumpe_ldr_hk2_pumpe_ldr') %} {% if r not in ['on', 'off'] or l not in ['on', 'off'] %}\n  amber\n{% elif r != l and r == 'on' %}\n  red\n{% elif r != l %}\n  orange\n{% elif r == 'on' %}\n  green\n{% else %}\n  grey\n{% endif %}"
+          tap_action:
+            action: more-info
+      - type: custom:stack-in-card
+        mode: vertical
+        cards:
+        - type: custom:mushroom-title-card
+          title: 🎚️ Pufferpumpen-Regelung
+        - type: custom:mushroom-number-card
+          entity: input_number.pufferpumpe_einschalt_temperatur
+          name: Einschalt-Temperatur
+          icon: mdi:thermometer-chevron-up
+          icon_color: deep-orange
+          display_mode: slider
+          layout: horizontal
+          fill_container: true
+          card_mod:
+            style:
+              mushroom-number-value-control$:
+                mushroom-slider$: ".slider {\n  border-radius: 0 !important;\n}\n.slider .slider-track-background,\n.slider .slider-track-active {\n  top: calc(50% - 1mm) !important;\n  height: 2mm !important;\n  border-radius: 1mm !important;\n}\n"
+        - type: custom:mushroom-number-card
+          entity: input_number.pufferpumpe_einschalt_temperatur
+          name: Feinjustierung EIN
+          icon: mdi:plus-minus
+          icon_color: orange
+          display_mode: buttons
+          layout: horizontal
+          fill_container: true
+        - type: custom:mushroom-number-card
+          entity: input_number.pufferpumpe_ausschalt_temperatur
+          name: Ausschalt-Temperatur
+          icon: mdi:thermometer-chevron-down
+          icon_color: purple
+          display_mode: slider
+          layout: horizontal
+          fill_container: true
+          card_mod:
+            style:
+              mushroom-number-value-control$:
+                mushroom-slider$: ".slider {\n  border-radius: 0 !important;\n}\n.slider .slider-track-background,\n.slider .slider-track-active {\n  top: calc(50% - 1mm) !important;\n  height: 2mm !important;\n  border-radius: 1mm !important;\n}\n"
+        - type: custom:mushroom-number-card
+          entity: input_number.pufferpumpe_ausschalt_temperatur
+          name: Feinjustierung AUS
+          icon: mdi:plus-minus
+          icon_color: purple
+          display_mode: buttons
+          layout: horizontal
+          fill_container: true
+        - type: custom:mushroom-template-card
+          entity: input_boolean.pufferpumpe_automatik
+          primary: Betriebsart Pufferpumpe
+          secondary: "{% if is_state('input_boolean.pufferpumpe_automatik', 'on') %}\n  \U0001F7E2 AUTOMATIK · Tasmota Rule2 steuert die Pumpe\n{% else %}\n  \U0001F7E0 MANUELL · Temperaturautomatik ist deaktiviert\n{% endif %}"
+          icon: "{% if is_state('input_boolean.pufferpumpe_automatik', 'on') %}\n  mdi:robot\n{% else %}\n  mdi:hand-back-right\n{% endif %}"
+          icon_color: "{% if is_state('input_boolean.pufferpumpe_automatik', 'on') %}\n  green\n{% else %}\n  orange\n{% endif %}"
+          tap_action:
+            action: toggle
+          hold_action:
+            action: more-info
+        - type: custom:mushroom-template-card
+          primary: Pufferladepumpe · Leersaugschutz
+          secondary: "{% set ns = namespace(matches=[]) %} {% for a in states.automation %}\n  {% if (a.attributes.get('id', '') | string) == '1797341880441'\n        or (a.name | lower).startswith('pufferpumpe - leersaugschutz')\n        or (a.name | lower).startswith('pufferpumpe - nicht leer saugen') %}\n    {% set ns.matches = ns.matches + [a] %}\n  {% endif %}\n{% endfor %} {% set t1 = states('sensor.puffer_thermostat_ds18b20_1_temperature') %} {% set t2 = states('sensor.puffer_thermostat_ds18b20_2_temperature') %} {% set aus = states('input_number.pufferpumpe_ausschalt_temperatur') %} {% set relais = states('switch.puffer_thermostat_pufferpumpe') %} {% set valid = is_number(t1) and is_number(t2) and is_number(aus)\n   and (t1 | float(-999)) > -900 and (t2 | float(-999)) > -900\n   and (aus | float(-999)) > -900 %}\n{% set heiss = [t1 | float(-999), t2 | float(-999)] | max %} {% if ns.matches | length == 0 %}\n  ⚠️ Schutzautomation nicht geladen\n{% elif ns.matches | length > 1 %}\n\
+            \  ⚠️ Mehrere Schutzautomationen gefunden\n{% elif ns.matches[0].state == 'off' %}\n  ⚪ SCHUTZ DEAKTIVIERT\n{% elif ns.matches[0].state != 'on' %}\n  ⚠️ Schutzstatus nicht verfügbar\n{% elif not valid %}\n  ⚠️ AKTIV · Temperaturwert fehlt · Schutz kann nicht prüfen\n{% elif relais not in ['on', 'off'] %}\n  ⚠️ AKTIV · Relaisstatus nicht verfügbar\n{% elif heiss <= (aus | float) and relais == 'on' %}\n  \U0001F534 AKTIV · Abschaltung erforderlich · Relais noch EIN\n{% elif heiss <= (aus | float) %}\n  \U0001F7E0 AKTIV · Abschaltgrenze erreicht · Relais AUS\n{% else %}\n  \U0001F7E2 AKTIV · Kein Abschaltbedarf\n{% endif %} {% if valid %}\n  · Wärmster Puffer: {{ heiss | round(1) }} °C · Minimum: {{ aus | float | round(1) }} °C\n{% endif %}"
+          icon: mdi:shield-check-outline
+          icon_color: "{% set ns = namespace(matches=[]) %} {% for a in states.automation %}\n  {% if (a.attributes.get('id', '') | string) == '1797341880441'\n        or (a.name | lower).startswith('pufferpumpe - leersaugschutz')\n        or (a.name | lower).startswith('pufferpumpe - nicht leer saugen') %}\n    {% set ns.matches = ns.matches + [a] %}\n  {% endif %}\n{% endfor %} {% set t1 = states('sensor.puffer_thermostat_ds18b20_1_temperature') %} {% set t2 = states('sensor.puffer_thermostat_ds18b20_2_temperature') %} {% set aus = states('input_number.pufferpumpe_ausschalt_temperatur') %} {% set relais = states('switch.puffer_thermostat_pufferpumpe') %} {% set valid = is_number(t1) and is_number(t2) and is_number(aus)\n   and (t1 | float(-999)) > -900 and (t2 | float(-999)) > -900\n   and (aus | float(-999)) > -900 %}\n{% set heiss = [t1 | float(-999), t2 | float(-999)] | max %} {% if ns.matches | length != 1 %}\n  amber\n{% elif ns.matches[0].state == 'off' %}\n  grey\n{% elif ns.matches[0].state\
+            \ != 'on' or not valid or relais not in ['on', 'off'] %}\n  amber\n{% elif heiss <= (aus | float) and relais == 'on' %}\n  red\n{% elif heiss <= (aus | float) %}\n  orange\n{% else %}\n  green\n{% endif %}"
+          multiline_secondary: true
+          tap_action:
+            action: none
+          hold_action:
+            action: none
+          double_tap_action:
+            action: none
+        - type: conditional
+          conditions:
+          - entity: input_boolean.pufferpumpe_automatik
+            state: 'off'
+          card:
+            type: custom:mushroom-template-card
+            entity: switch.puffer_thermostat_pufferpumpe
+            primary: Pufferpumpe manuell EIN / AUS
+            secondary: "{% if is_state('switch.puffer_thermostat_pufferpumpe', 'on') %}\n  \U0001F7E2 EIN · Relais aktiv\n{% else %}\n  \U0001F534 AUS · Relais aus\n{% endif %}"
+            icon: "{% if is_state('switch.puffer_thermostat_pufferpumpe', 'on') %}\n  mdi:pump\n{% else %}\n  mdi:pump-off\n{% endif %}"
+            icon_color: "{% if is_state('switch.puffer_thermostat_pufferpumpe', 'on') %}\n  green\n{% else %}\n  red\n{% endif %}"
+            tap_action:
+              action: toggle
+            hold_action:
+              action: more-info
+      - type: custom:mushroom-template-card
+        entity: input_boolean.hk2_pumpe_notify
+        primary: Benachrichtigung Pufferladepumpe
+        secondary: "{% if is_state('input_boolean.hk2_pumpe_notify', 'on') %}\n  \U0001F7E2 Push-Meldungen EIN\n{% else %}\n  ⚫ Push-Meldungen AUS\n{% endif %}"
+        icon: "{% if is_state('input_boolean.hk2_pumpe_notify', 'on') %}\n  mdi:bell-ring\n{% else %}\n  mdi:bell-off\n{% endif %}"
+        icon_color: "{% if is_state('input_boolean.hk2_pumpe_notify', 'on') %}\n  light-green\n{% else %}\n  grey\n{% endif %}"
+        tap_action:
+          action: toggle
+        hold_action:
+          action: more-info
+    - type: vertical-stack
+      cards:
+      - type: markdown
+        content: '## ♨️ HK2 / Puffer · Kennlinie & Laufzeiten'
+      - type: entities
+        show_header_toggle: false
+        entities:
+        - entity: sensor.logamatic_hk2_heizkennlinie_10_grad
+          color: '#66BB6A'
+          card_mod:
+            style: ":host {\n  --card-mod-icon-color: #66BB6A;\n  --card-mod-icon-dim: none;\n}\n"
+          name: Heizkennlinie +10 °C
+        - entity: sensor.logamatic_hk2_heizkennlinie_0_grad
+          color: '#F9A825'
+          card_mod:
+            style: ":host {\n  --card-mod-icon-color: #F9A825;\n  --card-mod-icon-dim: none;\n}\n"
+          name: Heizkennlinie 0 °C
+        - entity: sensor.logamatic_hk2_heizkennlinie_10_grad_2
+          color: '#EF6C00'
+          card_mod:
+            style: ":host {\n  --card-mod-icon-color: #EF6C00;\n  --card-mod-icon-dim: none;\n}\n"
+          name: Heizkennlinie −10 °C
+        - entity: sensor.local_tech_hk2_pumpe_ldr_hk2_aktueller_lauf
+          color: '#43A047'
+          card_mod:
+            style: ":host {\n  --card-mod-icon-color: #43A047;\n  --card-mod-icon-dim: none;\n}\n"
+          name: Aktueller Pumpenlauf
+          icon: mdi:timer-outline
+        - entity: sensor.local_tech_hk2_pumpe_ldr_hk2_letzter_lauf
+          color: '#8E24AA'
+          card_mod:
+            style: ":host {\n  --card-mod-icon-color: #8E24AA;\n  --card-mod-icon-dim: none;\n}\n"
+          name: Letzter Pumpenlauf
+          icon: mdi:history
+        - entity: sensor.local_tech_hk2_pumpe_ldr_hk2_gesamtlaufzeit
+          color: '#F57C00'
+          card_mod:
+            style: ":host {\n  --card-mod-icon-color: #F57C00;\n  --card-mod-icon-dim: none;\n}\n"
+          name: Gesamtlaufzeit Pufferpumpe
+          icon: mdi:counter
+  visible:
+  - user: 98b61aa1d8b44dc2a5c48e43b27991cc
+  - user: 761499f1b2454af28d88ccacadb5e084
+- title: 🪵 Pelletofen
+  path: logamatic-pellet
+  type: panel
+  cards:
+  - type: vertical-stack
+    cards:
+    - type: markdown
+      content: '# 🔥 Logamatic 2107
+
+        **Heizung · Warmwasser · Pelletkessel**'
+    - type: custom:stack-in-card
+      mode: vertical
+      cards:
+      - type: markdown
+        content: '## 🔥 Micronova Diadema IDRO
+
+          '
+      - type: custom:mushroom-template-card
+        entity: sensor.living_room_micronova_esp32_ofenstatus_live
+        primary: Micronova Pelletkessel
+        secondary: "{% set s = states('sensor.living_room_micronova_esp32_ofenstatus_live') %} {% set sl = s | lower %} {% if sl == 'working' %}\n  \U0001F534 WORKING\n{% elif 'modulation' in sl %}\n  \U0001F7E2 MODULATION\n{% elif sl in ['h-off', 'h off', 'hoff', 'standby'] %}\n  \U0001F7E2 {{ s | upper }}\n{% elif sl in ['start', 'pellets loading', 'ignition'] %}\n  \U0001F7E0 {{ s | upper }}\n{% elif sl in ['brazier cleaning', 'final cleaning'] %}\n  \U0001F7E1 {{ s | upper }}\n{% elif sl == 'off' %}\n  ⚪ OFF\n{% elif 'alarm' in sl or 'no pellets' in sl or 'no ignition' in sl %}\n  \U0001F534 {{ s | upper }}\n{% else %}\n  ⚪ {{ s | upper }}\n{% endif %}"
+        icon: mdi:fire
+        icon_color: "{% set s = states('sensor.living_room_micronova_esp32_ofenstatus_live') | lower %} {% if s == 'working' %}\n  red\n{% elif 'modulation' in s or s in ['h-off', 'h off', 'hoff', 'standby'] %}\n  green\n{% elif s in ['start', 'pellets loading', 'ignition'] %}\n  orange\n{% elif s in ['brazier cleaning', 'final cleaning'] %}\n  amber\n{% elif 'alarm' in s or 'no pellets' in s or 'no ignition' in s %}\n  red\n{% else %}\n  grey\n{% endif %}"
+        tap_action:
+          action: more-info
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+        - type: custom:mushroom-template-card
+          entity: sensor.living_room_micronova_esp32_ofenstatus_live
+          primary: Pellet · Ofenstatus
+          secondary: "{% set s = states('sensor.living_room_micronova_esp32_ofenstatus_live') %} {% set sl = s | lower %} {% if sl in ['unknown', 'unavailable'] %} ⚠️ Nicht verfügbar {% elif sl == 'working' %}\n  \U0001F534 WORKING\n{% elif 'modulat' in sl %}\n  \U0001F7E2 {{ s | upper }}\n{% elif sl in ['h-off', 'h off', 'hoff', 'standby'] %}\n  \U0001F7E2 {{ s | upper }}\n{% elif sl in ['start', 'pellets loading', 'ignition'] %}\n  \U0001F7E0 {{ s | upper }}\n{% elif sl in ['brazier cleaning', 'final cleaning'] %}\n  \U0001F7E1 {{ s | upper }}\n{% elif sl == 'off' %}\n  ⚪ OFF\n{% elif 'alarm' in sl or 'no pellets' in sl or 'no ignition' in sl %}\n  \U0001F534 {{ s | upper }}\n{% else %}\n  ⚪ {{ s | upper }}\n{% endif %}"
+          icon: mdi:fire
+          icon_color: "{% set s = states('sensor.living_room_micronova_esp32_ofenstatus_live') | lower %} {% if s == 'working' %}\n  red\n{% elif 'modulat' in s or s in ['h-off', 'h off', 'hoff', 'standby'] %}\n  green\n{% elif s in ['start', 'pellets loading', 'ignition'] %}\n  orange\n{% elif s in ['brazier cleaning', 'final cleaning'] %}\n  amber\n{% elif 'alarm' in s or 'no pellets' in s or 'no ignition' in s %}\n  red\n{% else %}\n  grey\n{% endif %}"
+          tap_action:
+            action: more-info
+        - type: custom:mushroom-template-card
+          entity: sensor.living_room_micronova_esp32_pellet_fuellstand
+          primary: Pellet Füllstand
+          secondary: '{% set v = states(''sensor.living_room_micronova_esp32_pellet_fuellstand'') %} {% if is_number(v) %} {{ v | float | round(1) }} % {% else %} ⚠️ Kein Messwert {% endif %}'
+          icon: mdi:storage-tank
+          icon_color: '{% set p = states(''sensor.living_room_micronova_esp32_pellet_fuellstand'') %} {% if not is_number(p) %} grey {% elif p | float <= 15 %} red {% elif p | float <= 30 %} orange {% elif p | float <= 50 %} amber {% else %} green {% endif %}'
+          tap_action:
+            action: more-info
+          card_mod:
+            style: "ha-card {\n  {% set p = states('sensor.living_room_micronova_esp32_pellet_fuellstand') %}\n  {% set v = p | float(0) %}\n  {% set c = '#F44336' if v <= 15 else '#FF9800' if v <= 30 else '#FFC107' if v <= 50 else '#4CAF50' %}\n  position: relative;\n  overflow: hidden;\n  padding-bottom: 6px !important;\n}\nha-card::after {\n  content: '';\n  position: absolute;\n  bottom: 2px;\n  left: 0;\n  height: 4px;\n  width: {{ [0, [v, 100] | min] | max }}%;\n  background: {{ c }};\n  pointer-events: none;\n}\n"
+        - type: custom:mushroom-template-card
+          entity: sensor.micronova_esp32_water_temperature
+          primary: Ofen · IST
+          secondary: '{% set v = states(''sensor.micronova_esp32_water_temperature'') %} {% if is_number(v) %} {{ v | float | round(1) }} °C {% else %} ⚠️ Kein Messwert {% endif %}'
+          icon: mdi:thermometer-water
+          icon_color: '{% set t = states(''sensor.micronova_esp32_water_temperature'') %} {% set soll = states(''number.micronova_esp32_h2o_temperature'') %} {% if not is_number(t) %} grey {% elif is_number(soll) and t | float >= soll | float %} green {% elif t | float >= 60 %} deep-orange {% elif t | float >= 40 %} orange {% else %} blue {% endif %}'
+          tap_action:
+            action: more-info
+        - type: custom:mushroom-template-card
+          entity: number.micronova_esp32_h2o_temperature
+          primary: Ofen · SOLL
+          secondary: '{% set v = states(''number.micronova_esp32_h2o_temperature'') %} {% if is_number(v) %} {{ v | float | round(1) }} °C {% else %} ⚠️ Kein Messwert {% endif %}'
+          icon: mdi:thermometer-check
+          icon_color: purple
+          tap_action:
+            action: more-info
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+        - type: custom:mushroom-entity-card
+          entity: sensor.micronova_esp32_water_temperature
+          name: Wassertemperatur
+          icon: mdi:thermometer-water
+          icon_color: deep-orange
+        - type: custom:mushroom-entity-card
+          entity: sensor.micronova_esp32_fumes_temperature
+          name: Abgastemperatur
+          icon: mdi:thermometer-chevron-up
+          icon_color: orange
+        - type: custom:mushroom-entity-card
+          entity: sensor.micronova_esp32_fan_rpm
+          name: Lüfter
+          icon: mdi:fan
+          icon_color: green
+        - type: custom:mushroom-entity-card
+          entity: sensor.micronova_esp32_stove_power_level
+          name: Leistung aktuell
+          icon: mdi:fire-circle
+          icon_color: red
+        - type: custom:mushroom-template-card
+          entity: sensor.living_room_micronova_esp32_pellet_fuellstand
+          primary: Pellet Füllstand
+          secondary: '{{ states(''sensor.living_room_micronova_esp32_pellet_fuellstand'') | float(0) | round(1) }} %'
+          icon: mdi:storage-tank
+          icon_color: "{% set p = states('sensor.living_room_micronova_esp32_pellet_fuellstand') | float(0) %} {% if p <= 15 %}\n  red\n{% elif p <= 30 %}\n  orange\n{% elif p <= 50 %}\n  amber\n{% else %}\n  green\n{% endif %}"
+          tap_action:
+            action: more-info
+      - type: entities
+        title: 🎛️ Micronova Einstellungen
+        show_header_toggle: false
+        state_color: true
+        entities:
+        - entity: number.micronova_esp32_h2o_temperature
+          color: '#FF7043'
+          card_mod:
+            style: ":host {\n  --card-mod-icon-color: #FF7043;\n  --card-mod-icon-dim: none;\n}\n"
+          name: Wasser Solltemperatur
+          icon: mdi:thermometer-water
+        - entity: number.micronova_esp32_power_level
+          color: '#EF6C00'
+          card_mod:
+            style: ":host {\n  --card-mod-icon-color: #EF6C00;\n  --card-mod-icon-dim: none;\n}\n"
+          name: Leistungsstufe Soll
+          icon: mdi:fire
+        - entity: switch.living_room_micronova_esp32_stove_on_off_switch
+          color: '#43A047'
+          card_mod:
+            style: ":host {\n  --card-mod-icon-color: #43A047;\n  --card-mod-icon-dim: none;\n}\n"
+          name: Ofen Ein / Aus
+          icon: mdi:power
+    - type: custom:stack-in-card
+      mode: vertical
+      cards:
+      - type: custom:mushroom-title-card
+        title: 📜 Ofenstatus-Verlauf
+        subtitle: Letzte 10 Wechsel · neuester oben · mit Dauer des vorherigen Zustands
+      - type: markdown
+        content: '{% set ns = namespace(n=0) %}{% for i in range(1, 11) %}{% set s = states(''sensor.living_room_micronova_esp32_statuslog_'' ~ i) %}{% if s not in [''-'', ''unknown'', ''unavailable'', ''''] %}{% set ns.n = ns.n + 1 %}{% if ns.n == 1 %}**{{ s }}**{% else %}{{ s }}{% endif %}
+
+
+          {% endif %}{% endfor %}{% if ns.n == 0 %}_Noch keine Statuswechsel seit dem letzten ESP-Start / Löschen._{% endif %}'
+      - type: custom:mushroom-template-card
+        entity: button.living_room_micronova_esp32_status_log_loeschen
+        primary: Log löschen
+        secondary: Leert den Ofenstatus-Verlauf
+        icon: mdi:delete-sweep
+        icon_color: red
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.living_room_micronova_esp32_status_log_loeschen
+  visible:
+  - user: 98b61aa1d8b44dc2a5c48e43b27991cc
+  - user: 761499f1b2454af28d88ccacadb5e084
+- title: 🗓️ Wochenplan
+  path: logamatic-wochenplan
+  type: panel
+  cards:
+  - type: vertical-stack
+    cards:
+    - type: markdown
+      content: '# 🔥 Logamatic 2107
+
+        **Heizung · Warmwasser · Pelletkessel**'
+    - type: custom:stack-in-card
+      mode: vertical
+      cards:
+      - type: custom:mushroom-title-card
+        title: 🗓️ Ofen-Wochenplan (Chrono)
+        subtitle: Micronova Diadema IDRO · Änderungen werden nach 5 s automatisch in den Ofen geschrieben
+      - type: custom:mushroom-template-card
+        entity: sensor.living_room_micronova_esp32_wochenplan_status
+        primary: Wochenplan Status
+        secondary: '{{ states(''sensor.living_room_micronova_esp32_wochenplan_status'') }}'
+        multiline_secondary: true
+        icon: mdi:calendar-sync
+        icon_color: '{% set s = states(''sensor.living_room_micronova_esp32_wochenplan_status'') %} {% if s.startswith(''✅'') %} green {% elif s.startswith(''⛔'') or s.startswith(''❌'') %} red {% elif s.startswith(''⚠️'') %} amber {% elif s in [''unknown'',''unavailable''] %} grey {% else %} orange {% endif %}'
+        tap_action:
+          action: more-info
+      - type: custom:mushroom-template-card
+        entity: switch.living_room_micronova_esp32_chrono_ein_aus_habiliter_chrono
+        primary: Chrono (Zeitschaltung)
+        secondary: '{% if is_state(''switch.living_room_micronova_esp32_chrono_ein_aus_habiliter_chrono'',''on'') %}🟢 EIN · Ofen schaltet nach Plan{% else %}🔴 AUS · Ofen schaltet nicht automatisch{% endif %}'
+        icon: mdi:calendar-clock
+        icon_color: '{% if is_state(''switch.living_room_micronova_esp32_chrono_ein_aus_habiliter_chrono'',''on'') %} green {% else %} red {% endif %}'
+        tap_action:
+          action: toggle
+        hold_action:
+          action: more-info
+      - type: custom:mushroom-template-card
+        entity: switch.living_room_micronova_esp32_p1_aktiv
+        primary: Programm 1
+        secondary: '{% set s = states(''sensor.living_room_micronova_esp32_programm_1'') %} {% if s in [''unknown'',''unavailable''] %}⚠️ nicht verfügbar{% else %}{{ s }}{% endif %}'
+        multiline_secondary: true
+        icon: mdi:numeric-1-circle
+        icon_color: '{% set s = states(''sensor.living_room_micronova_esp32_programm_1'') %} {% if s.startswith(''🟢'') %} green {% elif s.startswith(''🟡'') %} amber {% elif s.startswith(''🔴'') %} red {% else %} grey {% endif %}'
+        badge_icon: '{% if is_state(''switch.living_room_micronova_esp32_p1_1_nur_einmalig'',''on'') %}mdi:numeric-1{% endif %}'
+        badge_color: blue
+        tap_action:
+          action: toggle
+        hold_action:
+          action: more-info
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_p1_start
+          name: ▶ Start
+          icon: mdi:fire
+          icon_color: green
+          layout: horizontal
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_p1_stop
+          name: ■ Stop
+          icon: mdi:fire-off
+          icon_color: red
+          layout: horizontal
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_p1_tage
+          name: Tage
+          icon: mdi:calendar-week
+          icon_color: blue
+          layout: horizontal
+        - type: custom:mushroom-template-card
+          entity: switch.living_room_micronova_esp32_p1_1_nur_einmalig
+          primary: Nur einmalig
+          secondary: '{% if is_state(''switch.living_room_micronova_esp32_p1_1_nur_einmalig'',''on'') %}🔵 EIN · danach Programm AUS{% else %}⚪ AUS · jede Woche{% endif %}'
+          icon: mdi:calendar-today
+          icon_color: '{% if is_state(''switch.living_room_micronova_esp32_p1_1_nur_einmalig'',''on'') %} blue {% else %} grey {% endif %}'
+          tap_action:
+            action: toggle
+      - type: custom:mushroom-template-card
+        entity: switch.living_room_micronova_esp32_p2_aktiv
+        primary: Programm 2
+        secondary: '{% set s = states(''sensor.living_room_micronova_esp32_programm_2'') %} {% if s in [''unknown'',''unavailable''] %}⚠️ nicht verfügbar{% else %}{{ s }}{% endif %}'
+        multiline_secondary: true
+        icon: mdi:numeric-2-circle
+        icon_color: '{% set s = states(''sensor.living_room_micronova_esp32_programm_2'') %} {% if s.startswith(''🟢'') %} green {% elif s.startswith(''🟡'') %} amber {% elif s.startswith(''🔴'') %} red {% else %} grey {% endif %}'
+        badge_icon: '{% if is_state(''switch.living_room_micronova_esp32_p2_1_nur_einmalig'',''on'') %}mdi:numeric-1{% endif %}'
+        badge_color: blue
+        tap_action:
+          action: toggle
+        hold_action:
+          action: more-info
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_p2_start
+          name: ▶ Start
+          icon: mdi:fire
+          icon_color: green
+          layout: horizontal
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_p2_stop
+          name: ■ Stop
+          icon: mdi:fire-off
+          icon_color: red
+          layout: horizontal
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_p2_tage
+          name: Tage
+          icon: mdi:calendar-week
+          icon_color: blue
+          layout: horizontal
+        - type: custom:mushroom-template-card
+          entity: switch.living_room_micronova_esp32_p2_1_nur_einmalig
+          primary: Nur einmalig
+          secondary: '{% if is_state(''switch.living_room_micronova_esp32_p2_1_nur_einmalig'',''on'') %}🔵 EIN · danach Programm AUS{% else %}⚪ AUS · jede Woche{% endif %}'
+          icon: mdi:calendar-today
+          icon_color: '{% if is_state(''switch.living_room_micronova_esp32_p2_1_nur_einmalig'',''on'') %} blue {% else %} grey {% endif %}'
+          tap_action:
+            action: toggle
+      - type: custom:mushroom-template-card
+        entity: switch.living_room_micronova_esp32_p3_aktiv
+        primary: Programm 3
+        secondary: '{% set s = states(''sensor.living_room_micronova_esp32_programm_3'') %} {% if s in [''unknown'',''unavailable''] %}⚠️ nicht verfügbar{% else %}{{ s }}{% endif %}'
+        multiline_secondary: true
+        icon: mdi:numeric-3-circle
+        icon_color: '{% set s = states(''sensor.living_room_micronova_esp32_programm_3'') %} {% if s.startswith(''🟢'') %} green {% elif s.startswith(''🟡'') %} amber {% elif s.startswith(''🔴'') %} red {% else %} grey {% endif %}'
+        badge_icon: '{% if is_state(''switch.living_room_micronova_esp32_p3_1_nur_einmalig'',''on'') %}mdi:numeric-1{% endif %}'
+        badge_color: blue
+        tap_action:
+          action: toggle
+        hold_action:
+          action: more-info
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_p3_start
+          name: ▶ Start
+          icon: mdi:fire
+          icon_color: green
+          layout: horizontal
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_p3_stop
+          name: ■ Stop
+          icon: mdi:fire-off
+          icon_color: red
+          layout: horizontal
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_p3_tage
+          name: Tage
+          icon: mdi:calendar-week
+          icon_color: blue
+          layout: horizontal
+        - type: custom:mushroom-template-card
+          entity: switch.living_room_micronova_esp32_p3_1_nur_einmalig
+          primary: Nur einmalig
+          secondary: '{% if is_state(''switch.living_room_micronova_esp32_p3_1_nur_einmalig'',''on'') %}🔵 EIN · danach Programm AUS{% else %}⚪ AUS · jede Woche{% endif %}'
+          icon: mdi:calendar-today
+          icon_color: '{% if is_state(''switch.living_room_micronova_esp32_p3_1_nur_einmalig'',''on'') %} blue {% else %} grey {% endif %}'
+          tap_action:
+            action: toggle
+      - type: custom:mushroom-template-card
+        entity: switch.living_room_micronova_esp32_p4_aktiv
+        primary: Programm 4
+        secondary: '{% set s = states(''sensor.living_room_micronova_esp32_programm_4'') %} {% if s in [''unknown'',''unavailable''] %}⚠️ nicht verfügbar{% else %}{{ s }}{% endif %}'
+        multiline_secondary: true
+        icon: mdi:numeric-4-circle
+        icon_color: '{% set s = states(''sensor.living_room_micronova_esp32_programm_4'') %} {% if s.startswith(''🟢'') %} green {% elif s.startswith(''🟡'') %} amber {% elif s.startswith(''🔴'') %} red {% else %} grey {% endif %}'
+        badge_icon: '{% if is_state(''switch.living_room_micronova_esp32_p4_1_nur_einmalig'',''on'') %}mdi:numeric-1{% endif %}'
+        badge_color: blue
+        tap_action:
+          action: toggle
+        hold_action:
+          action: more-info
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_p4_start
+          name: ▶ Start
+          icon: mdi:fire
+          icon_color: green
+          layout: horizontal
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_p4_stop
+          name: ■ Stop
+          icon: mdi:fire-off
+          icon_color: red
+          layout: horizontal
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_p4_tage
+          name: Tage
+          icon: mdi:calendar-week
+          icon_color: blue
+          layout: horizontal
+        - type: custom:mushroom-template-card
+          entity: switch.living_room_micronova_esp32_p4_1_nur_einmalig
+          primary: Nur einmalig
+          secondary: '{% if is_state(''switch.living_room_micronova_esp32_p4_1_nur_einmalig'',''on'') %}🔵 EIN · danach Programm AUS{% else %}⚪ AUS · jede Woche{% endif %}'
+          icon: mdi:calendar-today
+          icon_color: '{% if is_state(''switch.living_room_micronova_esp32_p4_1_nur_einmalig'',''on'') %} blue {% else %} grey {% endif %}'
+          tap_action:
+            action: toggle
+      - type: custom:mushroom-template-card
+        entity: button.living_room_micronova_esp32_neu_aus_ofen_lesen
+        primary: Neu aus Ofen lesen
+        secondary: Holt alle 4 Programme frisch aus dem Ofen
+        icon: mdi:refresh
+        icon_color: blue
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.living_room_micronova_esp32_neu_aus_ofen_lesen
+      - type: custom:mushroom-title-card
+        title: 🌐 Ofenuhr · Internet-Sync
+      - type: custom:mushroom-template-card
+        entity: sensor.living_room_micronova_esp32_ofenuhr_internet_sync
+        primary: Ofenuhr {{ states('sensor.living_room_micronova_esp32_ofen_wochentag') }} · {{ states('sensor.living_room_micronova_esp32_ofen_uhrzeit') }}
+        secondary: '{{ states(''sensor.living_room_micronova_esp32_ofenuhr_internet_sync'') }}'
+        multiline_secondary: true
+        icon: mdi:web-clock
+        icon_color: '{% set s = states(''sensor.living_room_micronova_esp32_ofenuhr_internet_sync'') %} {% if s.startswith(''✅'') %} green {% elif s.startswith(''❌'') %} red {% elif s.startswith(''⏸️'') or s.startswith(''⚠️'') %} amber {% elif s.startswith(''💾'') or s.startswith(''⏳'') %} orange {% else %} blue {% endif %}'
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.living_room_micronova_esp32_ofenuhr_jetzt_mit_internet_stellen
+        hold_action:
+          action: more-info
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_ofenuhr_automatisch_stellen
+          name: Automatik
+          icon: mdi:autorenew
+          icon_color: green
+          layout: horizontal
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_stellen_ab_abweichung
+          name: Ab Abweichung
+          icon: mdi:timer-sand
+          icon_color: amber
+          layout: horizontal
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_sync_zeit_1
+          name: Sync-Zeit 1
+          icon: mdi:clock-time-three-outline
+          icon_color: blue
+          layout: horizontal
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_sync_zeit_2_nur_bei_2x_taeglich
+          name: Sync-Zeit 2
+          icon: mdi:clock-time-nine-outline
+          icon_color: purple
+          layout: horizontal
+  visible:
+  - user: 98b61aa1d8b44dc2a5c48e43b27991cc
+  - user: 761499f1b2454af28d88ccacadb5e084
+- title: ⚡ Leistungsplan
+  path: logamatic-leistungsplan
+  type: panel
+  cards:
+  - type: vertical-stack
+    cards:
+    - type: markdown
+      content: '# 🔥 Logamatic 2107
+
+        **Heizung · Warmwasser · Pelletkessel**'
+    - type: custom:stack-in-card
+      mode: vertical
+      cards:
+      - type: custom:mushroom-title-card
+        title: ⚡ Leistungs-Zeitplan
+        subtitle: Zu Tag + Uhrzeit automatisch Power Level setzen · Einstellungen bleiben gespeichert
+      - type: custom:mushroom-template-card
+        entity: sensor.living_room_micronova_esp32_leistungsplan_status
+        primary: Leistungsplan Status
+        secondary: '{{ states(''sensor.living_room_micronova_esp32_leistungsplan_status'') }}'
+        multiline_secondary: true
+        icon: mdi:lightning-bolt-circle
+        icon_color: '{% set s = states(''sensor.living_room_micronova_esp32_leistungsplan_status'') %}{% if s.startswith(''⚪'') or s in [''unknown'',''unavailable''] %} grey{% elif s.startswith(''❌'') %} red{% else %} amber{% endif %}'
+        tap_action:
+          action: more-info
+      - type: entities
+        show_header_toggle: false
+        state_color: true
+        entities:
+        - entity: switch.living_room_micronova_esp32_leistungsplan_ein_aus
+          name: ⚡ LEISTUNGSPLAN EIN / AUS  (Hauptschalter – muss EIN sein)
+          icon: mdi:lightning-bolt
+      - type: custom:mushroom-template-card
+        entity: switch.living_room_micronova_esp32_l1_aktiv
+        primary: Leistung 1
+        secondary: '{% set s = states(''sensor.living_room_micronova_esp32_leistung_1'') %}{% if s in [''unknown'',''unavailable''] %}⚠️ nicht verfügbar{% else %}{{ s }}{% endif %}'
+        icon: mdi:numeric-1-circle
+        icon_color: '{% set s = states(''sensor.living_room_micronova_esp32_leistung_1'') %}{% if s.startswith(''🟢'') %} green{% elif s.startswith(''🟡'') %} amber{% elif s.startswith(''🔴'') %} red{% else %} grey{% endif %}'
+        badge_icon: '{% set p = states(''select.living_room_micronova_esp32_l1_power'') %}{% if p in [''1'',''2'',''3'',''4'',''5''] %}mdi:numeric-{{ p }}{% endif %}'
+        badge_color: '{% set p = states(''select.living_room_micronova_esp32_l1_power'') | int(0) %}{% if p >= 5 %}red{% elif p >= 4 %}deep-orange{% elif p >= 3 %}orange{% elif p >= 2 %}amber{% else %}blue{% endif %}'
+        tap_action:
+          action: toggle
+        hold_action:
+          action: more-info
+      - type: entities
+        show_header_toggle: false
+        state_color: true
+        entities:
+        - entity: switch.living_room_micronova_esp32_l1_aktiv
+          name: Leistung 1 aktiv
+          icon: mdi:power
+      - type: grid
+        columns: 3
+        square: false
+        cards:
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_l1_tage
+          name: Tage
+          icon: mdi:calendar-week
+          icon_color: blue
+          layout: vertical
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_l1_zeit
+          name: Uhrzeit
+          icon: mdi:clock-outline
+          icon_color: purple
+          layout: vertical
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_l1_power
+          name: Power
+          icon: mdi:fire
+          icon_color: deep-orange
+          layout: vertical
+      - type: custom:mushroom-template-card
+        entity: switch.living_room_micronova_esp32_l2_aktiv
+        primary: Leistung 2
+        secondary: '{% set s = states(''sensor.living_room_micronova_esp32_leistung_2'') %}{% if s in [''unknown'',''unavailable''] %}⚠️ nicht verfügbar{% else %}{{ s }}{% endif %}'
+        icon: mdi:numeric-2-circle
+        icon_color: '{% set s = states(''sensor.living_room_micronova_esp32_leistung_2'') %}{% if s.startswith(''🟢'') %} green{% elif s.startswith(''🟡'') %} amber{% elif s.startswith(''🔴'') %} red{% else %} grey{% endif %}'
+        badge_icon: '{% set p = states(''select.living_room_micronova_esp32_l2_power'') %}{% if p in [''1'',''2'',''3'',''4'',''5''] %}mdi:numeric-{{ p }}{% endif %}'
+        badge_color: '{% set p = states(''select.living_room_micronova_esp32_l2_power'') | int(0) %}{% if p >= 5 %}red{% elif p >= 4 %}deep-orange{% elif p >= 3 %}orange{% elif p >= 2 %}amber{% else %}blue{% endif %}'
+        tap_action:
+          action: toggle
+        hold_action:
+          action: more-info
+      - type: entities
+        show_header_toggle: false
+        state_color: true
+        entities:
+        - entity: switch.living_room_micronova_esp32_l2_aktiv
+          name: Leistung 2 aktiv
+          icon: mdi:power
+      - type: grid
+        columns: 3
+        square: false
+        cards:
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_l2_tage
+          name: Tage
+          icon: mdi:calendar-week
+          icon_color: blue
+          layout: vertical
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_l2_zeit
+          name: Uhrzeit
+          icon: mdi:clock-outline
+          icon_color: purple
+          layout: vertical
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_l2_power
+          name: Power
+          icon: mdi:fire
+          icon_color: deep-orange
+          layout: vertical
+      - type: custom:mushroom-template-card
+        entity: switch.living_room_micronova_esp32_l3_aktiv
+        primary: Leistung 3
+        secondary: '{% set s = states(''sensor.living_room_micronova_esp32_leistung_3'') %}{% if s in [''unknown'',''unavailable''] %}⚠️ nicht verfügbar{% else %}{{ s }}{% endif %}'
+        icon: mdi:numeric-3-circle
+        icon_color: '{% set s = states(''sensor.living_room_micronova_esp32_leistung_3'') %}{% if s.startswith(''🟢'') %} green{% elif s.startswith(''🟡'') %} amber{% elif s.startswith(''🔴'') %} red{% else %} grey{% endif %}'
+        badge_icon: '{% set p = states(''select.living_room_micronova_esp32_l3_power'') %}{% if p in [''1'',''2'',''3'',''4'',''5''] %}mdi:numeric-{{ p }}{% endif %}'
+        badge_color: '{% set p = states(''select.living_room_micronova_esp32_l3_power'') | int(0) %}{% if p >= 5 %}red{% elif p >= 4 %}deep-orange{% elif p >= 3 %}orange{% elif p >= 2 %}amber{% else %}blue{% endif %}'
+        tap_action:
+          action: toggle
+        hold_action:
+          action: more-info
+      - type: entities
+        show_header_toggle: false
+        state_color: true
+        entities:
+        - entity: switch.living_room_micronova_esp32_l3_aktiv
+          name: Leistung 3 aktiv
+          icon: mdi:power
+      - type: grid
+        columns: 3
+        square: false
+        cards:
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_l3_tage
+          name: Tage
+          icon: mdi:calendar-week
+          icon_color: blue
+          layout: vertical
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_l3_zeit
+          name: Uhrzeit
+          icon: mdi:clock-outline
+          icon_color: purple
+          layout: vertical
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_l3_power
+          name: Power
+          icon: mdi:fire
+          icon_color: deep-orange
+          layout: vertical
+      - type: custom:mushroom-template-card
+        entity: switch.living_room_micronova_esp32_l4_aktiv
+        primary: Leistung 4
+        secondary: '{% set s = states(''sensor.living_room_micronova_esp32_leistung_4'') %}{% if s in [''unknown'',''unavailable''] %}⚠️ nicht verfügbar{% else %}{{ s }}{% endif %}'
+        icon: mdi:numeric-4-circle
+        icon_color: '{% set s = states(''sensor.living_room_micronova_esp32_leistung_4'') %}{% if s.startswith(''🟢'') %} green{% elif s.startswith(''🟡'') %} amber{% elif s.startswith(''🔴'') %} red{% else %} grey{% endif %}'
+        badge_icon: '{% set p = states(''select.living_room_micronova_esp32_l4_power'') %}{% if p in [''1'',''2'',''3'',''4'',''5''] %}mdi:numeric-{{ p }}{% endif %}'
+        badge_color: '{% set p = states(''select.living_room_micronova_esp32_l4_power'') | int(0) %}{% if p >= 5 %}red{% elif p >= 4 %}deep-orange{% elif p >= 3 %}orange{% elif p >= 2 %}amber{% else %}blue{% endif %}'
+        tap_action:
+          action: toggle
+        hold_action:
+          action: more-info
+      - type: entities
+        show_header_toggle: false
+        state_color: true
+        entities:
+        - entity: switch.living_room_micronova_esp32_l4_aktiv
+          name: Leistung 4 aktiv
+          icon: mdi:power
+      - type: grid
+        columns: 3
+        square: false
+        cards:
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_l4_tage
+          name: Tage
+          icon: mdi:calendar-week
+          icon_color: blue
+          layout: vertical
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_l4_zeit
+          name: Uhrzeit
+          icon: mdi:clock-outline
+          icon_color: purple
+          layout: vertical
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_l4_power
+          name: Power
+          icon: mdi:fire
+          icon_color: deep-orange
+          layout: vertical
+      - type: custom:mushroom-template-card
+        entity: switch.living_room_micronova_esp32_l5_aktiv
+        primary: Leistung 5
+        secondary: '{% set s = states(''sensor.living_room_micronova_esp32_leistung_5'') %}{% if s in [''unknown'',''unavailable''] %}⚠️ nicht verfügbar{% else %}{{ s }}{% endif %}'
+        icon: mdi:numeric-5-circle
+        icon_color: '{% set s = states(''sensor.living_room_micronova_esp32_leistung_5'') %}{% if s.startswith(''🟢'') %} green{% elif s.startswith(''🟡'') %} amber{% elif s.startswith(''🔴'') %} red{% else %} grey{% endif %}'
+        badge_icon: '{% set p = states(''select.living_room_micronova_esp32_l5_power'') %}{% if p in [''1'',''2'',''3'',''4'',''5''] %}mdi:numeric-{{ p }}{% endif %}'
+        badge_color: '{% set p = states(''select.living_room_micronova_esp32_l5_power'') | int(0) %}{% if p >= 5 %}red{% elif p >= 4 %}deep-orange{% elif p >= 3 %}orange{% elif p >= 2 %}amber{% else %}blue{% endif %}'
+        tap_action:
+          action: toggle
+        hold_action:
+          action: more-info
+      - type: entities
+        show_header_toggle: false
+        state_color: true
+        entities:
+        - entity: switch.living_room_micronova_esp32_l5_aktiv
+          name: Leistung 5 aktiv
+          icon: mdi:power
+      - type: grid
+        columns: 3
+        square: false
+        cards:
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_l5_tage
+          name: Tage
+          icon: mdi:calendar-week
+          icon_color: blue
+          layout: vertical
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_l5_zeit
+          name: Uhrzeit
+          icon: mdi:clock-outline
+          icon_color: purple
+          layout: vertical
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_l5_power
+          name: Power
+          icon: mdi:fire
+          icon_color: deep-orange
+          layout: vertical
+      - type: custom:mushroom-template-card
+        entity: switch.living_room_micronova_esp32_l6_aktiv
+        primary: Leistung 6
+        secondary: '{% set s = states(''sensor.living_room_micronova_esp32_leistung_6'') %}{% if s in [''unknown'',''unavailable''] %}⚠️ nicht verfügbar{% else %}{{ s }}{% endif %}'
+        icon: mdi:numeric-6-circle
+        icon_color: '{% set s = states(''sensor.living_room_micronova_esp32_leistung_6'') %}{% if s.startswith(''🟢'') %} green{% elif s.startswith(''🟡'') %} amber{% elif s.startswith(''🔴'') %} red{% else %} grey{% endif %}'
+        badge_icon: '{% set p = states(''select.living_room_micronova_esp32_l6_power'') %}{% if p in [''1'',''2'',''3'',''4'',''5''] %}mdi:numeric-{{ p }}{% endif %}'
+        badge_color: '{% set p = states(''select.living_room_micronova_esp32_l6_power'') | int(0) %}{% if p >= 5 %}red{% elif p >= 4 %}deep-orange{% elif p >= 3 %}orange{% elif p >= 2 %}amber{% else %}blue{% endif %}'
+        tap_action:
+          action: toggle
+        hold_action:
+          action: more-info
+      - type: entities
+        show_header_toggle: false
+        state_color: true
+        entities:
+        - entity: switch.living_room_micronova_esp32_l6_aktiv
+          name: Leistung 6 aktiv
+          icon: mdi:power
+      - type: grid
+        columns: 3
+        square: false
+        cards:
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_l6_tage
+          name: Tage
+          icon: mdi:calendar-week
+          icon_color: blue
+          layout: vertical
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_l6_zeit
+          name: Uhrzeit
+          icon: mdi:clock-outline
+          icon_color: purple
+          layout: vertical
+        - type: custom:mushroom-select-card
+          entity: select.living_room_micronova_esp32_l6_power
+          name: Power
+          icon: mdi:fire
+          icon_color: deep-orange
+          layout: vertical
+  visible:
+  - user: 98b61aa1d8b44dc2a5c48e43b27991cc
+  - user: 761499f1b2454af28d88ccacadb5e084
+- title: ⚠️ Diagnose
+  path: logamatic-diagnose
+  type: panel
+  cards:
+  - type: vertical-stack
+    cards:
+    - type: markdown
+      content: '# 🔥 Logamatic 2107
+
+        **Heizung · Warmwasser · Pelletkessel**'
+    - type: markdown
+      content: '## ⚠️ Diagnose & System'
+    - type: entities
+      title: ⚠️ Fehler & Diagnose
+      show_header_toggle: false
+      entities:
+      - entity: sensor.logamatic_ww_bw1_fehler_anode
+        color: '#43A047'
+        card_mod:
+          style: ":host {\n  --card-mod-icon-color: {% set s = states('sensor.logamatic_ww_bw1_fehler_anode') %}{% if s in ['unknown','unavailable'] %}#FB8C00{% elif s | int(0) > 0 %}#E53935{% else %}#43A047{% endif %};\n  --card-mod-icon-dim: none;\n}\n"
+        name: Fehler Anode
+      - entity: sensor.logamatic_ww_bw1_fehler_fuehler
+        color: '#43A047'
+        card_mod:
+          style: ":host {\n  --card-mod-icon-color: {% set s = states('sensor.logamatic_ww_bw1_fehler_fuehler') %}{% if s in ['unknown','unavailable'] %}#FB8C00{% elif s | int(0) > 0 %}#E53935{% else %}#43A047{% endif %};\n  --card-mod-icon-dim: none;\n}\n"
+        name: Fehler WW Fühler
+      - entity: sensor.logamatic_ww_bw1_fehler_desinfektion
+        color: '#43A047'
+        card_mod:
+          style: ":host {\n  --card-mod-icon-color: {% set s = states('sensor.logamatic_ww_bw1_fehler_desinfektion') %}{% if s in ['unknown','unavailable'] %}#FB8C00{% elif s | int(0) > 0 %}#E53935{% else %}#43A047{% endif %};\n  --card-mod-icon-dim: none;\n}\n"
+        name: Fehler Desinfektion
+      - entity: sensor.logamatic_ww_bw1_fehler_ww_bleibt_kalt
+        color: '#43A047'
+        card_mod:
+          style: ":host {\n  --card-mod-icon-color: {% set s = states('sensor.logamatic_ww_bw1_fehler_ww_bleibt_kalt') %}{% if s in ['unknown','unavailable'] %}#FB8C00{% elif s | int(0) > 0 %}#E53935{% else %}#43A047{% endif %};\n  --card-mod-icon-dim: none;\n}\n"
+        name: Fehler WW bleibt kalt
+    - type: custom:mushroom-template-card
+      entity: sensor.logamatic_kessel_fehler_brennerstoerung
+      primary: Ölversorgung / Ölbrenner
+      secondary: "{% set fault = states('sensor.logamatic_kessel_fehler_brennerstoerung') | int(0) > 0 %} {% set oil = states('sensor.logamatic_kessel_betrieb_betrieb_stufe1') | int(0) > 0 %} {% set pl = states('sensor.living_room_micronova_esp32_ofenstatus_live') | lower %} {% set pellet = (\n  pl == 'working'\n  or 'modulation' in pl\n  or pl in ['start','ignition','pellets loading','brazier cleaning','final cleaning']\n) %} {% if oil %}\n  \U0001F7E2 Ölbrenner läuft tatsächlich\n{% elif fault and pellet %}\n  \U0001F7E0 Ölbrenner nicht verfügbar / kein Heizöl · Pellet übernimmt\n{% elif fault %}\n  \U0001F534 Ölbrenner nicht verfügbar / kein Heizöl · kein Pelletbetrieb erkannt\n{% elif pellet %}\n  \U0001F7E0 Öl aus · Pellet / Micronova übernimmt\n{% else %}\n  ⚪ Ölbrenner aus · kein Fehler\n{% endif %}"
+      icon: "{% set oil = states('sensor.logamatic_kessel_betrieb_betrieb_stufe1') | int(0) > 0 %} {% set pl = states('sensor.living_room_micronova_esp32_ofenstatus_live') | lower %} {% set pellet = (\n  pl == 'working'\n  or 'modulation' in pl\n  or pl in ['start','ignition','pellets loading','brazier cleaning','final cleaning']\n) %} {% if oil %}\n  mdi:fire\n{% elif pellet %}\n  mdi:fire-circle\n{% else %}\n  mdi:oil\n{% endif %}"
+      icon_color: "{% set fault = states('sensor.logamatic_kessel_fehler_brennerstoerung') | int(0) > 0 %} {% set oil = states('sensor.logamatic_kessel_betrieb_betrieb_stufe1') | int(0) > 0 %} {% set pl = states('sensor.living_room_micronova_esp32_ofenstatus_live') | lower %} {% set pellet = (\n  pl == 'working'\n  or 'modulation' in pl\n  or pl in ['start','ignition','pellets loading','brazier cleaning','final cleaning']\n) %} {% if oil %}\n  green\n{% elif pellet %}\n  orange\n{% elif fault %}\n  red\n{% else %}\n  grey\n{% endif %}"
+      tap_action:
+        action: more-info
+    - type: entities
+      title: 📡 System
+      show_header_toggle: false
+      entities:
+      - entity: sensor.logamatic_wifi_rssi
+        color: '#8E24AA'
+        card_mod:
+          style: ":host {\n  --card-mod-icon-color: #8E24AA;\n  --card-mod-icon-dim: none;\n}\n"
+        name: WLAN RSSI
+      - entity: sensor.logamatic_wifi_ip
+        color: '#7B1FA2'
+        card_mod:
+          style: ":host {\n  --card-mod-icon-color: #7B1FA2;\n  --card-mod-icon-dim: none;\n}\n"
+        name: IP Adresse (click me)
+        tap_action:
+          action: url
+          url_path: http://192.168.1.x
+  visible:
+  - user: 98b61aa1d8b44dc2a5c48e43b27991cc
+  - user: 761499f1b2454af28d88ccacadb5e084

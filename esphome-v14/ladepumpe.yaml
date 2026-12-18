@@ -1,0 +1,855 @@
+substitutions:
+  device_name: puffer-temp
+  friendly_name: puffer-temp
+
+packages:
+  system_logging: !include packages/system-logging.yaml
+
+esphome:
+  name: hk2-pumpe-ldr
+  friendly_name: HK2 Pumpe LDR
+
+esp8266:
+  board: d1_mini
+  restore_from_flash: true
+
+preferences:
+  flash_write_interval: 10min
+
+# ==========================================
+# HK2 LDR - DIAGNOSE VERSION 2.1 (KALIBRIER-TRACER)
+# ==========================================
+# V2.1:
+#  - Kalibrier-Tracer: sammelt LDR-Werte getrennt nach
+#    Relaiszustand der Pufferpumpe (Tasmota Puffer-Thermostat,
+#    nur MQTT LESEN, es wird nichts gesendet/geschaltet).
+#    Gezaehlt wird erst 20 s nach einem Relaiswechsel.
+#    Werte nur im RAM (kein Flash-Schreiben), Reset per Knopf.
+#  - 0 V ist KEIN Sensorfehler mehr: dunkler LDR = ca. 0 V
+#    (per Abdecktest am 06.12. bestaetigt). Sensorfehler nur
+#    noch bei fehlendem/ungueltigem ADC-Wert.
+#  - Schwellen (0.120/0.200 V) noch unveraendert, werden nach
+#    Auswertung des Tracers neu gesetzt (2 LDR parallel).
+
+logger:
+  level: DEBUG
+  baud_rate: 115200
+  logs:
+    sensor: WARN
+    mqtt: WARN
+    wifi: WARN
+    web_server: INFO
+    hk2_adc: DEBUG
+    hk2_ldr: DEBUG
+    hk2_laufzeit: INFO
+    hk2_kal: INFO
+    puffer_mqtt: WARN
+
+api:
+
+ota:
+  - platform: esphome
+    password: !secret ota_password_ldr
+
+wifi:
+  ssid: !secret wifi_ssid1
+  password: !secret wifi_password1
+
+  manual_ip:
+    static_ip: 192.168.1.x
+    gateway: 192.168.1.x
+    subnet: 255.255.255.0
+    dns1: 192.168.1.x
+
+  # Funk-Stromsparmodus aus: ESP bleibt fuer ARP-Anfragen
+  # (Browser/PC) jederzeit erreichbar
+  power_save_mode: none
+
+  ap:
+    ssid: "ESP-Fallback-AP"
+    password: !secret ap_password_ldr
+
+# ==========================================
+# WEBINTERFACE - OHNE CUSTOM JAVASCRIPT
+# ==========================================
+
+web_server:
+  port: 80
+  version: 3
+  log: true
+
+  # Fuer Diagnose deaktiviert:
+  # js_include: ladepumpe-status-clearlog.js
+
+mqtt:
+  broker: !secret mqtt_broker        # an dein Netz anpassen
+  username: !secret mqtt_username
+  password: !secret mqtt_password
+  topic_prefix: heizung/hk2/pumpe_ldr
+
+  on_json_message:
+    - topic: tele/Puffer-Thermostat/SENSOR
+      qos: 0
+      then:
+        - lambda: |-
+            const auto t1v = x["DS18B20-2"]["Temperature"];
+            if (!t1v.isNull()) {
+              const float t1 = t1v.as<float>();
+              id(puffer1_temp_remote).publish_state(t1);
+            }
+
+            const auto t2v = x["DS18B20-1"]["Temperature"];
+            if (!t2v.isNull()) {
+              const float t2 = t2v.as<float>();
+              id(puffer2_temp_remote).publish_state(t2);
+            }
+
+    # ------------------------------------------
+    # KALIBRIER-TRACER: Relaiszustand NUR LESEN
+    # ------------------------------------------
+    - topic: tele/Puffer-Thermostat/STATE
+      qos: 0
+      then:
+        - lambda: |-
+            const char *keys[2] = {"POWER", "POWER1"};
+            for (int i = 0; i < 2; i++) {
+              auto v = x[keys[i]];
+              if (v.is<const char*>()) {
+                const std::string s = v.as<const char*>();
+                if (s == "ON")  { id(kal_relais_setzen)->execute(1); return; }
+                if (s == "OFF") { id(kal_relais_setzen)->execute(0); return; }
+              }
+            }
+
+    - topic: stat/Puffer-Thermostat/RESULT
+      qos: 0
+      then:
+        - lambda: |-
+            const char *keys[2] = {"POWER", "POWER1"};
+            for (int i = 0; i < 2; i++) {
+              auto v = x[keys[i]];
+              if (v.is<const char*>()) {
+                const std::string s = v.as<const char*>();
+                if (s == "ON")  { id(kal_relais_setzen)->execute(1); return; }
+                if (s == "OFF") { id(kal_relais_setzen)->execute(0); return; }
+              }
+            }
+
+  on_message:
+    - topic: stat/Puffer-Thermostat/POWER
+      qos: 0
+      then:
+        - lambda: |-
+            if (x == "ON")  id(kal_relais_setzen)->execute(1);
+            if (x == "OFF") id(kal_relais_setzen)->execute(0);
+
+    - topic: stat/Puffer-Thermostat/POWER1
+      qos: 0
+      then:
+        - lambda: |-
+            if (x == "ON")  id(kal_relais_setzen)->execute(1);
+            if (x == "OFF") id(kal_relais_setzen)->execute(0);
+
+sensor:
+  # ==========================================
+  # HK2 LDR ADC
+  # ==========================================
+
+  - platform: adc
+    pin: A0
+    id: hk2_ldr_raw
+    name: "HK2 Pumpe LDR Rohwert"
+    accuracy_decimals: 4
+    update_interval: 1s
+
+    on_raw_value:
+      then:
+        - lambda: |-
+            id(hk2_adc_ungefiltert) = x;
+
+    filters:
+      - median:
+          window_size: 5
+          send_every: 1
+          send_first_at: 1
+
+      - sliding_window_moving_average:
+          window_size: 10
+          send_every: 1
+          send_first_at: 1
+
+  # ==========================================
+  # DIREKTE ADC VERGLEICHSMESSUNG
+  # ==========================================
+
+  - platform: template
+    id: hk2_adc_direct
+    name: "HK2 ADC Direkt"
+    unit_of_measurement: "ADC"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      return static_cast<float>(analogRead(A0));
+
+  - platform: template
+    id: hk2_adc_direct_voltage
+    name: "HK2 ADC Direkt Spannung"
+    unit_of_measurement: "V"
+    accuracy_decimals: 6
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      if (!id(hk2_adc_direct).has_state())
+        return NAN;
+
+      return id(hk2_adc_direct).state / 1024.0f;
+
+  # ==========================================
+  # PUFFER 1 - TASMOTA DS18B20-2
+  # ==========================================
+
+  - platform: template
+    id: puffer1_temp_remote
+    name: "Puffer 1 Temperatur"
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: never
+
+  # ==========================================
+  # PUFFER 2 - TASMOTA DS18B20-1
+  # ==========================================
+
+  - platform: template
+    id: puffer2_temp_remote
+    name: "Puffer 2 Temperatur"
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: never
+
+  # ==========================================
+  # WLAN DIAGNOSE
+  # ==========================================
+
+  - platform: wifi_signal
+    name: "HK2 WLAN Signal"
+    update_interval: 60s
+    entity_category: diagnostic
+
+  - platform: uptime
+    name: "HK2 Uptime"
+    update_interval: 60s
+    entity_category: diagnostic
+
+binary_sensor:
+  # ==========================================
+  # LDR SENSORFEHLER
+  # ==========================================
+
+  - platform: template
+    id: hk2_ldr_sensorfehler
+    name: "HK2 LDR Sensorfehler"
+    device_class: problem
+    entity_category: diagnostic
+
+    lambda: |-
+      if (!id(hk2_ldr_raw).has_state())
+        return true;
+
+      // V2.1: 0 V = dunkel (Pumpe aus), KEIN Fehler.
+      // Fehler nur bei ungueltigem ADC-Wert.
+      const float v = id(hk2_adc_ungefiltert);
+
+      return !std::isfinite(v);
+
+    filters:
+      - delayed_on: 10s
+      - delayed_off: 5s
+
+    on_press:
+      - lambda: |-
+          ESP_LOGE(
+            "hk2_ldr",
+            "SENSORFEHLER: ADC RAW=%.6f V",
+            id(hk2_adc_ungefiltert)
+          );
+
+    on_release:
+      - lambda: |-
+          ESP_LOGI(
+            "hk2_ldr",
+            "SENSORFEHLER BEHOBEN: ADC RAW=%.6f V",
+            id(hk2_adc_ungefiltert)
+          );
+
+  # ==========================================
+  # PHYSISCHE PUMPENERKENNUNG
+  # ==========================================
+
+  - platform: analog_threshold
+    id: hk2_pumpe_ldr_bin
+    name: "HK2 Pumpe LDR"
+    sensor_id: hk2_ldr_raw
+
+    # Kalibrierung unveraendert:
+    # Pumpe AUS: ca. 0.073 V
+    # Pumpe EIN: ca. 0.628 V
+
+    threshold:
+      upper: 0.200
+      lower: 0.120
+
+    device_class: running
+
+    filters:
+      - delayed_on: 1s
+      - delayed_off: 12s
+
+    on_press:
+      - lambda: |-
+          ESP_LOGI(
+            "hk2_ldr",
+            "HK2 Pumpe LDR -> ON | ADC=%.4f V",
+            id(hk2_ldr_raw).state
+          );
+
+    on_release:
+      - lambda: |-
+          ESP_LOGI(
+            "hk2_ldr",
+            "HK2 Pumpe LDR -> OFF | ADC=%.4f V",
+            id(hk2_ldr_raw).state
+          );
+
+button:
+  - platform: restart
+    name: "Restart"
+
+  - platform: template
+    name: "KAL Kalibrierung zuruecksetzen"
+    icon: mdi:restore
+    entity_category: diagnostic
+    on_press:
+      - lambda: |-
+          id(kal_on_min) = 9.0f;  id(kal_on_max) = -1.0f;
+          id(kal_on_sum) = 0.0;   id(kal_on_n) = 0;
+          id(kal_off_min) = 9.0f; id(kal_off_max) = -1.0f;
+          id(kal_off_sum) = 0.0;  id(kal_off_n) = 0;
+          ESP_LOGI("hk2_kal", "Kalibrierwerte zurueckgesetzt");
+
+script:
+  - id: kal_relais_setzen
+    mode: queued
+    max_runs: 5
+    parameters:
+      neu: int
+    then:
+      - lambda: |-
+          if (neu == id(kal_relais)) return;
+          id(kal_relais) = neu;
+          id(kal_relais_seit) = millis();
+          ESP_LOGI("hk2_kal",
+            "Relais (MQTT) -> %s | LDR jetzt RAW=%.4f V",
+            neu ? "AN" : "AUS", id(hk2_adc_ungefiltert));
+
+globals:
+  # ==========================================
+  # ADC DIAGNOSE
+  # ==========================================
+
+  - id: hk2_adc_ungefiltert
+    type: float
+    restore_value: false
+    initial_value: '0.0'
+
+  - id: hk2_adc_min
+    type: float
+    restore_value: false
+    initial_value: '1.0'
+
+  - id: hk2_adc_max
+    type: float
+    restore_value: false
+    initial_value: '0.0'
+
+  - id: hk2_adc_samples
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+
+  # ==========================================
+  # PUMPENLAUFZEITEN
+  # ==========================================
+
+  - id: hk2_gesamt_sekunden
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+
+  - id: hk2_letzter_lauf_sekunden
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+
+  - id: hk2_aktueller_lauf_sekunden
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+
+  - id: hk2_lauf_aktiv
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+
+  - id: hk2_letzter_tick
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+
+  - id: hk2_rest_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+
+  - id: hk2_messung_pausiert
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+
+  # ==========================================
+  # KALIBRIER-TRACER (nur RAM)
+  # ==========================================
+
+  # -1 = unbekannt, 0 = AUS, 1 = AN
+  - id: kal_relais
+    type: int
+    restore_value: false
+    initial_value: '-1'
+
+  - id: kal_relais_seit
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+
+  - id: kal_on_min
+    type: float
+    restore_value: false
+    initial_value: '9.0'
+
+  - id: kal_on_max
+    type: float
+    restore_value: false
+    initial_value: '-1.0'
+
+  - id: kal_on_sum
+    type: double
+    restore_value: false
+    initial_value: '0.0'
+
+  - id: kal_on_n
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+
+  - id: kal_off_min
+    type: float
+    restore_value: false
+    initial_value: '9.0'
+
+  - id: kal_off_max
+    type: float
+    restore_value: false
+    initial_value: '-1.0'
+
+  - id: kal_off_sum
+    type: double
+    restore_value: false
+    initial_value: '0.0'
+
+  - id: kal_off_n
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+
+interval:
+  # ==========================================
+  # KALIBRIER-TRACER: SAMMELN (1 s)
+  # erst 20 s nach Relaiswechsel, ungefilterter Wert
+  # ==========================================
+
+  - interval: 1s
+    then:
+      - lambda: |-
+          if (id(kal_relais) < 0) return;
+          if (millis() - id(kal_relais_seit) < 20000UL) return;
+
+          const float v = id(hk2_adc_ungefiltert);
+          if (!std::isfinite(v)) return;
+
+          if (id(kal_relais) == 1) {
+            if (v < id(kal_on_min)) id(kal_on_min) = v;
+            if (v > id(kal_on_max)) id(kal_on_max) = v;
+            id(kal_on_sum) += v;
+            id(kal_on_n)++;
+          } else {
+            if (v < id(kal_off_min)) id(kal_off_min) = v;
+            if (v > id(kal_off_max)) id(kal_off_max) = v;
+            id(kal_off_sum) += v;
+            id(kal_off_n)++;
+          }
+
+  # ==========================================
+  # KALIBRIER-TRACER: LOG-ZUSAMMENFASSUNG (60 s)
+  # ==========================================
+
+  - interval: 60s
+    then:
+      - lambda: |-
+          const char *r = id(kal_relais) == 1 ? "AN"
+                        : (id(kal_relais) == 0 ? "AUS" : "UNBEKANNT");
+          ESP_LOGI("hk2_kal", "Relais=%s | LDR RAW=%.4f V",
+                   r, id(hk2_adc_ungefiltert));
+          if (id(kal_on_n) > 0)
+            ESP_LOGI("hk2_kal",
+              "PUMPE AN : MIN=%.4f MITTEL=%.4f MAX=%.4f V (n=%lu)",
+              id(kal_on_min), (float)(id(kal_on_sum) / id(kal_on_n)),
+              id(kal_on_max), (unsigned long) id(kal_on_n));
+          if (id(kal_off_n) > 0)
+            ESP_LOGI("hk2_kal",
+              "PUMPE AUS: MIN=%.4f MITTEL=%.4f MAX=%.4f V (n=%lu)",
+              id(kal_off_min), (float)(id(kal_off_sum) / id(kal_off_n)),
+              id(kal_off_max), (unsigned long) id(kal_off_n));
+
+  # ==========================================
+  # ADC MIN/MAX ERFASSUNG
+  # ==========================================
+
+  - interval: 1s
+    then:
+      - lambda: |-
+          if (!id(hk2_ldr_raw).has_state())
+            return;
+
+          const float v = id(hk2_adc_ungefiltert);
+
+          if (!std::isfinite(v))
+            return;
+
+          if (v < id(hk2_adc_min))
+            id(hk2_adc_min) = v;
+
+          if (v > id(hk2_adc_max))
+            id(hk2_adc_max) = v;
+
+          id(hk2_adc_samples)++;
+
+  # ==========================================
+  # ADC LIVE-DIAGNOSE - ALLE 5 SEKUNDEN
+  # ==========================================
+
+  - interval: 5s
+    then:
+      - lambda: |-
+          if (!id(hk2_ldr_raw).has_state()) {
+            ESP_LOGW("hk2_adc", "Warte auf ADC-Messung");
+            return;
+          }
+
+          const char *status = "UNBEKANNT";
+
+          if (id(hk2_ldr_sensorfehler).state) {
+            status = "SENSORFEHLER";
+          } else if (id(hk2_pumpe_ldr_bin).has_state()) {
+            status = id(hk2_pumpe_ldr_bin).state
+              ? "AN"
+              : "AUS";
+          }
+
+          ESP_LOGI(
+            "hk2_adc",
+            "RAW=%.6f V | FILTER=%.6f V | LDR=%s",
+            id(hk2_adc_ungefiltert),
+            id(hk2_ldr_raw).state,
+            status
+          );
+
+          ESP_LOGD(
+            "hk2_adc",
+            "DIREKT=%.0f ADC | DIREKT V=%.6f V",
+            id(hk2_adc_direct).state,
+            id(hk2_adc_direct_voltage).state
+          );
+
+          if (id(hk2_adc_samples) > 0) {
+            ESP_LOGD(
+              "hk2_adc",
+              "MIN=%.6f V | MAX=%.6f V | SAMPLES=%lu",
+              id(hk2_adc_min),
+              id(hk2_adc_max),
+              (unsigned long) id(hk2_adc_samples)
+            );
+          }
+
+          id(hk2_adc_min) = 1.0f;
+          id(hk2_adc_max) = 0.0f;
+          id(hk2_adc_samples) = 0;
+
+  # ==========================================
+  # LAUFZEITBERECHNUNG MIT FEHLERERKENNUNG
+  # ==========================================
+
+  - interval: 1s
+    then:
+      - lambda: |-
+          const uint32_t jetzt = millis();
+
+          const bool messung_gueltig =
+              id(hk2_ldr_raw).has_state()
+              && id(hk2_pumpe_ldr_bin).has_state()
+              && id(hk2_ldr_sensorfehler).has_state()
+              && !id(hk2_ldr_sensorfehler).state
+              && std::isfinite(id(hk2_adc_ungefiltert));
+
+          if (!messung_gueltig) {
+            id(hk2_letzter_tick) = jetzt;
+
+            if (!id(hk2_messung_pausiert)) {
+              id(hk2_messung_pausiert) = true;
+
+              ESP_LOGW(
+                "hk2_laufzeit",
+                "Laufzeit pausiert: ADC ungueltig"
+              );
+            }
+
+            return;
+          }
+
+          if (id(hk2_messung_pausiert)) {
+            id(hk2_messung_pausiert) = false;
+            id(hk2_letzter_tick) = jetzt;
+
+            ESP_LOGI(
+              "hk2_laufzeit",
+              "Gueltige ADC-Messung wieder vorhanden"
+            );
+          }
+
+          const bool an = id(hk2_pumpe_ldr_bin).state;
+
+          if (an && !id(hk2_lauf_aktiv)) {
+            id(hk2_lauf_aktiv) = true;
+            id(hk2_aktueller_lauf_sekunden) = 0;
+            id(hk2_rest_ms) = 0;
+            id(hk2_letzter_tick) = jetzt;
+
+            ESP_LOGI(
+              "hk2_laufzeit",
+              "Pumpe AN: Lauf gestartet"
+            );
+          }
+
+          if (id(hk2_lauf_aktiv)) {
+            const uint32_t vergangen =
+                jetzt - id(hk2_letzter_tick);
+
+            id(hk2_letzter_tick) = jetzt;
+
+            const uint32_t summe =
+                id(hk2_rest_ms) + vergangen;
+
+            const uint32_t sekunden = summe / 1000;
+
+            id(hk2_rest_ms) = summe % 1000;
+
+            id(hk2_aktueller_lauf_sekunden) += sekunden;
+            id(hk2_gesamt_sekunden) += sekunden;
+
+            if (!an) {
+              id(hk2_letzter_lauf_sekunden) =
+                  id(hk2_aktueller_lauf_sekunden);
+
+              id(hk2_lauf_aktiv) = false;
+
+              ESP_LOGI(
+                "hk2_laufzeit",
+                "Pumpe AUS: Laufdauer %lu Sekunden",
+                (unsigned long) id(hk2_letzter_lauf_sekunden)
+              );
+
+              id(hk2_aktueller_lauf_sekunden) = 0;
+              id(hk2_rest_ms) = 0;
+            }
+          } else {
+            id(hk2_letzter_tick) = jetzt;
+          }
+
+text_sensor:
+  # ==========================================
+  # KALIBRIER-TRACER ANZEIGE
+  # ==========================================
+
+  - platform: template
+    name: "KAL Relais Pufferpumpe (MQTT)"
+    icon: mdi:electric-switch
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      if (id(kal_relais) < 0) return {"unbekannt (warte auf Tasmota)"};
+      const uint32_t s = (millis() - id(kal_relais_seit)) / 1000;
+      char t[64];
+      snprintf(t, sizeof(t), "%s seit %lu s%s",
+        id(kal_relais) ? "AN" : "AUS", (unsigned long) s,
+        s < 20 ? " (sammelt ab 20 s)" : "");
+      return {t};
+
+  - platform: template
+    name: "KAL Pumpe AN Werte"
+    icon: mdi:chart-bell-curve
+    entity_category: diagnostic
+    update_interval: 10s
+    lambda: |-
+      if (id(kal_on_n) == 0) return {"noch keine Messung"};
+      char t[96];
+      snprintf(t, sizeof(t),
+        "MIN %.4f | MITTEL %.4f | MAX %.4f V | n=%lu",
+        id(kal_on_min), (float)(id(kal_on_sum) / id(kal_on_n)),
+        id(kal_on_max), (unsigned long) id(kal_on_n));
+      return {t};
+
+  - platform: template
+    name: "KAL Pumpe AUS Werte"
+    icon: mdi:chart-bell-curve
+    entity_category: diagnostic
+    update_interval: 10s
+    lambda: |-
+      if (id(kal_off_n) == 0) return {"noch keine Messung"};
+      char t[96];
+      snprintf(t, sizeof(t),
+        "MIN %.4f | MITTEL %.4f | MAX %.4f V | n=%lu",
+        id(kal_off_min), (float)(id(kal_off_sum) / id(kal_off_n)),
+        id(kal_off_max), (unsigned long) id(kal_off_n));
+      return {t};
+
+  # ==========================================
+  # LIVE-PUMPENSTATUS MIT SENSORFEHLER
+  # ==========================================
+
+  - platform: template
+    name: "HK2 Pumpenstatus"
+    icon: mdi:pump
+    update_interval: 1s
+    lambda: |-
+      if (!id(hk2_ldr_raw).has_state())
+        return {"Warte auf Messung"};
+
+      if (!id(hk2_ldr_sensorfehler).has_state())
+        return {"Warte auf Messung"};
+
+      if (id(hk2_ldr_sensorfehler).state)
+        return {"SENSORFEHLER"};
+
+      if (!std::isfinite(id(hk2_adc_ungefiltert)))
+        return {"MESSUNG UNGUELTIG"};
+
+      if (!id(hk2_pumpe_ldr_bin).has_state())
+        return {"Warte auf Messung"};
+
+      if (id(hk2_pumpe_ldr_bin).state)
+        return {"AN"};
+
+      return {"AUS"};
+
+  # ==========================================
+  # ADC DIAGNOSE STATUS
+  # ==========================================
+
+  - platform: template
+    name: "HK2 ADC Diagnose"
+    icon: mdi:chip
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      if (!id(hk2_ldr_raw).has_state()
+          || !id(hk2_adc_direct).has_state())
+        return {"Warte auf ADC"};
+
+      const float raw = id(hk2_adc_ungefiltert);
+      const float direct = id(hk2_adc_direct).state;
+
+      if (!std::isfinite(raw) || !std::isfinite(direct))
+        return {"ADC Messung ungueltig"};
+
+      if (raw < 0.010f && direct <= 10.0f)
+        return {"ADC nahe NULL"};
+
+      if (raw < 0.010f && direct > 10.0f)
+        return {"ADC Messwerte abweichend"};
+
+      return {"ADC Messwert plausibel"};
+
+  # ==========================================
+  # AKTUELLER PUMPENLAUF
+  # ==========================================
+
+  - platform: template
+    name: "HK2 Aktueller Lauf"
+    icon: mdi:timer-outline
+    update_interval: 1s
+    lambda: |-
+      const uint32_t s = id(hk2_aktueller_lauf_sekunden);
+
+      char text[64];
+
+      snprintf(text, sizeof(text),
+        "%lu h %02lu min %02lu s%s",
+        (unsigned long) (s / 3600),
+        (unsigned long) ((s % 3600) / 60),
+        (unsigned long) (s % 60),
+        id(hk2_messung_pausiert) ? " (PAUSE)" : "");
+
+      return {text};
+
+  # ==========================================
+  # LETZTER PUMPENLAUF
+  # ==========================================
+
+  - platform: template
+    name: "HK2 Letzter Lauf"
+    icon: mdi:history
+    update_interval: 1s
+    lambda: |-
+      const uint32_t s = id(hk2_letzter_lauf_sekunden);
+
+      char text[40];
+
+      snprintf(text, sizeof(text), "%lu h %02lu min %02lu s",
+        (unsigned long) (s / 3600),
+        (unsigned long) ((s % 3600) / 60),
+        (unsigned long) (s % 60));
+
+      return {text};
+
+  # ==========================================
+  # GESAMTLAUFZEIT
+  # ==========================================
+
+  - platform: template
+    name: "HK2 Gesamtlaufzeit"
+    icon: mdi:counter
+    update_interval: 10s
+    lambda: |-
+      const uint32_t s = id(hk2_gesamt_sekunden);
+
+      char text[40];
+
+      snprintf(text, sizeof(text), "%lu h %02lu min %02lu s",
+        (unsigned long) (s / 3600),
+        (unsigned long) ((s % 3600) / 60),
+        (unsigned long) (s % 60));
+
+      return {text};

@@ -27,7 +27,7 @@ C (220) : ********************** INIT **********************
 C (223) : *
 C (225) : *                  Board T009_3
 C (230) : *                  FW rev. 00.33
-C (234) : *         compiled at Jul 18 2019 14:16:16
+C (234) : *         compiled at Jul 18 2019 XX:XX:XX:XX:XX:XX
 C (240) : *
 C (242) : *    ESP32 chip with 2 CPU cores, WiFi/BT/BLE
 C (248) : *               silicon revision 1
@@ -123,8 +123,8 @@ I (706) wifi: Init static rx buffer num: 4
 I (710) wifi: Init dynamic rx buffer num: 32
 I (714) [STORE]: try get par_status dst=1073457644, size=4
 I (720) [STORE]: get int par_status = 1
-I (778) phy: phy_version: 4008, 544f89f, Jan 24 2019, 14:54:06, 0, 0
-I (780) wifi: mode : sta (e0:e2:e6:04:3c:10)
+I (778) phy: phy_version: 4008, 544f89f, Jan 24 2019, XX:XX:XX:XX:XX:XX, 0, 0
+I (780) wifi: mode : sta (XX:XX:XX:XX:XX:XX)
 I (781) [WIFI]: SYSTEM_EVENT_STA_START
 I (785) [WIFI]: SYSTEM_EVENT_SCAN_DONE
 I (787) [STORE]: try get par_status dst=1073457580, size=4
@@ -139,7 +139,7 @@ I (835) [STORE]: try get par_static_dns1 dst=1073498400, size=20
 I (842) [STORE]: try get par_static_dns2 dst=1073498420, size=20
 I (849) [STORE]: try get par_res_cnt dst=1073457580, size=4
 I (855) [STORE]: get int par_res_cnt = 0
-I (859) [WIFI]: previous connection: ssid=Top-1 pssw=XXXXXXXX
+I (859) [WIFI]: previous connection: ssid=<SSID> pssw=XXXXXXXX
 W (866) [BLE_IFACE]: BLE disabled!
 I (870) [BASE_COM]:  Base Com task started
 I (993) [EVENTS]: event task started
@@ -147,23 +147,23 @@ P (998) [HELPER]: TWDT timeout = 15
 P (1039) [HELPER]: TWDT timeout = 50
 I (2838) [WIFI]: SYSTEM_EVENT_SCAN_DONE
 W (3897) [WIFI]: AP found =3
-I (3898) [AP]: (6) WIFI_2.4G lev=-58 mac = 1C:BF:CE:91:XX:XX
+I (3898) [AP]: (6) WIFI_2.4G lev=-58 mac = XX:XX:XX:XX:XX:XX:XX
 C (3908) [WIFI]: best channel = 8
 I (3982) [WIFI]: Change WIFI station status to DISCONNECTED
 I (4072) [WIFI]: Change WIFI station status to CONNECTING
-I (4072) [WIFI]: Trying connect to: Top-1
+I (4072) [WIFI]: Trying connect to: <SSID>
 I (4072) [WIFI]: ap_found=0, conn_tries=3
-I (4076) [WIFI]: Connecting to AC:B6:87:XX:XX:XX ssid=Top-1 pssw=XXXXXXXX
+I (4076) [WIFI]: Connecting to XX:XX:XX:XX:XX:XX:XX:XX ssid=<SSID> pssw=XXXXXXXX
 I (4086) [WIFI]: DHCP client status: 0
 I (4210) wifi: n:1 0, o:1 0, ap:255 255, sta:1 0, prof:6
 I (4210) wifi: state: init -> auth (b0)
 I (4218) wifi: state: auth -> assoc (0)
 I (4225) wifi: state: assoc -> run (10)
-I (4244) wifi: connected with Top-1, channel 1
+I (4244) wifi: connected with <SSID>, channel 1
 I (4248) wifi: pm start, type: 1
 
 I (4251) [WIFI]: SYSTEM_EVENT_STA_CONNECTED
-I (6188) event: sta ip: 192.168.8.XX, mask: 255.255.255.0, gw: 192.168.X.X
+I (6188) event: sta ip: X.X.X.X, mask: 255.255.255.0, gw: X.X.X.X
 I (6188) [WIFI]: SYSTEM_EVENT_STA_GOT_IP
 I (7043) [WIFI]: Change WIFI station status to CONNECTED
 I (7044) [STORE]: try get par_status dst=1073579004, size=4

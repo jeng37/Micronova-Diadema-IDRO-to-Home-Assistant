@@ -50,9 +50,9 @@
 # ============================================================
 
 packages:
-  base: !include devices/micronova-esp32.yaml
-  wochenplan: !include wochenplan.yaml
-  techniker: !include techniker.yaml
+  base: !include packages/micronova.yaml
+  wochenplan: !include packages/wochenplan.yaml
+  techniker: !include packages/techniker.yaml
 
 external_components:
   - source: components
@@ -782,6 +782,7 @@ sensor:
 switch:
   - platform: micronova
     stove:
+      id: leistungsplan_ofen_schalter
       name: Stove on-off switch
       web_server:
         sorting_group_id: group_stove

@@ -1,0 +1,67 @@
+# ESPHome - gemeinsames System-Logging fuer ESP32 und ESP8266
+# Einbindung: packages: { system_logging: !include system-logging.yaml }
+# Voraussetzung: WLAN und MQTT sind in der Geraete-YAML konfiguriert.
+# Keine Buttons, keine Sensoren und keine eigenen Webserver-JS-Dateien.
+
+logger:
+  level: DEBUG
+  logs:
+    sensor: INFO
+    wifi: INFO
+    mqtt: INFO
+    web_server: INFO
+
+esphome:
+  on_boot:
+    - priority: -100
+      then:
+        - logger.log:
+            level: INFO
+            tag: system_log
+            format: "========== ESPHOME BOOT =========="
+        - lambda: |-
+            ESP_LOGI("system_log", "Firmware: ESPHome %s", ESPHOME_VERSION);
+            ESP_LOGI("system_log", "Start: Uptime %lu s", (unsigned long)(millis() / 1000UL));
+        # WLAN und MQTT brauchen beim Boot ggf. etwas Zeit.
+        - delay: 20s
+        - script.execute: system_log_status
+
+script:
+  - id: system_log_status
+    mode: restart
+    then:
+      - lambda: |-
+          char ip[esphome::network::IP_ADDRESS_BUFFER_SIZE] = "0.0.0.0";
+          auto *wifi = esphome::wifi::global_wifi_component;
+          const bool online = wifi && wifi->is_connected();
+          if (online) {
+            for (auto &addr : wifi->get_ip_addresses()) {
+              if (addr.is_set() && addr.is_ip4()) {
+                addr.str_to(ip);
+                break;
+              }
+            }
+          }
+          ESP_LOGI("system_log", "SYSTEM | ESPHome %s | Uptime %lu s", ESPHOME_VERSION,
+                   (unsigned long)(millis() / 1000UL));
+          ESP_LOGI("system_log", "WLAN %s | IP %s | RSSI %d dBm",
+                   online ? "VERBUNDEN" : "GETRENNT", ip,
+                   online ? (int)wifi->wifi_rssi() : 0);
+      - if:
+          condition:
+            mqtt.connected:
+          then:
+            - logger.log:
+                level: INFO
+                tag: system_log
+                format: "MQTT VERBUNDEN"
+          else:
+            - logger.log:
+                level: WARN
+                tag: system_log
+                format: "MQTT GETRENNT"
+
+interval:
+  - interval: 60s
+    then:
+      - script.execute: system_log_status

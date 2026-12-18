@@ -1,0 +1,35 @@
+# ============================================================
+# PUFFERPUMPE - LIVE Schaltschwellen Home Assistant -> Tasmota
+# ============================================================
+# Tasmota Rule2 arbeitet lokal:
+#   MEM1 = Einschalt-Temperatur: BEIDE Puffer >= MEM1
+#   MEM2 = Ausschalt-Temperatur: EIN Puffer <= MEM2
+#
+# Bei jeder Änderung eines Reglers sendet Home Assistant BEIDE
+# Werte sofort per MQTT an den THR316D.
+#
+# Schutz: AUS muss kleiner als EIN sein.
+# Bei ungültiger Kombination wird NICHT an Tasmota übertragen.
+# ============================================================
+
+input_number:
+  puffer_pumpe_einschalttemperatur:
+    name: Pufferpumpe Einschalt-Temperatur
+    icon: mdi:thermometer-chevron-up
+    min: 40
+    max: 80
+    step: 1
+    initial: 65
+    unit_of_measurement: "°C"
+    mode: slider
+
+  puffer_pumpe_ausschalttemperatur:
+    name: Pufferpumpe Ausschalt-Temperatur
+    icon: mdi:thermometer-chevron-down
+    min: 30
+    max: 75
+    step: 1
+    initial: 55
+    unit_of_measurement: "°C"
+    mode: slider
+
