@@ -415,3 +415,46 @@ Package with helpers and automations: [`puffer-thr316d/homeassistant_pufferpumpe
 
 > The THR316D only charges the buffers. It does **not** replace the boiler's own safety devices (overheat protection, safety valve, pump overrun of the boiler).
 <!-- micronova-puffer:end -->
+
+<!-- micronova-heatsources:start -->
+
+---
+
+# 🏠 Zwei Wärmequellen, ein Haus · Two heat sources, one house
+### Öl (Buderus) + Pellet, geregelt über die Puffer · oil (Buderus) + pellet, orchestrated by the buffers
+
+**🇩🇪 Deutsch**
+
+Diese Anlage heizt das **ganze Haus – Heizkörper und Warmwasser – aus zwei unabhängigen Wärmequellen**, mit den **zwei 850-l-Pufferspeichern** als Drehscheibe:
+
+1. **Buderus Logamatic 2107 Ölheizung** – der vorhandene Ölkessel. Seine Live-Werte (Kessel-/Vorlauf-/Rücklauftemperatur, Brennerstatus, Warmwasser, Außentemperatur, Fehlerflags …) kommen über die großartige **[dewenni / ESP_Buderus_KM271](https://github.com/dewenni/ESP_Buderus_KM271)**-Firmware nach Home Assistant: ein ESP32 an der **KM271**-Schnittstelle der Logamatic, per MQTT (mit HA-Discovery) und eigenem Web-UI.
+2. **Micronova Diadema IDRO Pelletkessel** (dieses Projekt) – lädt die beiden Puffer.
+
+Der **Sonoff THR316D** (Pufferpumpen-Steuerung, siehe Puffer-Abschnitt oben) bringt beide Systeme **automatisch** zusammen – Pellet hat Vorrang, Öl ist die Reserve:
+
+**Automatische Umschaltung**
+- **Puffer heiß (≥ Sollwert):** Der Pelletkessel hat die Puffer geladen. Der **Buderus-Ölbrenner geht automatisch AUS**, und die **Puffer heizen das ganze Haus und das Warmwasser** allein – es wird kein Öl verbrannt.
+- **Puffer unter Sollwert + Heizbedarf ODER Behälter leer (keine Pellets mehr):** Sobald die Puffer den Bedarf nicht mehr decken **oder** der Pelletbehälter leer ist, **übernimmt der Ölbrenner automatisch** wieder.
+
+Keine manuelle Umschaltung nötig: Die THR316D-Logik zusammen mit den Live-Buderus-Werten aus KM271 entscheidet jederzeit, welche Quelle das Haus heizt.
+
+**🇬🇧 English**
+
+This installation heats the **whole house – radiators and domestic hot water – from two independent heat sources**, with the **two 850 l buffer tanks** as the hub:
+
+1. **Buderus Logamatic 2107 oil heating** – the existing oil boiler. Its live values (boiler / flow / return temperature, burner state, hot-water, outdoor temperature, error flags …) are read into Home Assistant with the excellent **[dewenni / ESP_Buderus_KM271](https://github.com/dewenni/ESP_Buderus_KM271)** firmware: an ESP32 on the Logamatic **KM271** serial interface, publishing over MQTT (with Home Assistant discovery) and a built-in web UI.
+2. **Micronova Diadema IDRO pellet boiler** (this project) – charges the two buffer tanks.
+
+The **Sonoff THR316D** buffer-pump controller makes the two systems cooperate **automatically** – pellet heat has priority, oil is the fallback:
+
+**Automatic changeover**
+- **Buffers hot (≥ set point):** the pellet boiler has charged the buffers. The **Buderus oil burner switches OFF automatically**, and the **buffers heat the whole house and the domestic hot water** on their own – no oil is burned.
+- **Buffers below set point + heat demand, OR hopper empty (no pellets left):** as soon as the buffers can no longer cover the demand **or** the pellet hopper is empty, the **oil burner automatically takes over** again.
+
+No manual switching is needed: the THR316D buffer logic together with the live Buderus values from KM271 decide which source heats the house at any moment.
+
+![ESP_Buderus_KM271 Web-UI – live Buderus-Logamatic-Werte · live Buderus Logamatic values (© dewenni, MIT)](https://github.com/dewenni/ESP_Buderus_KM271/raw/main/Doc/weubui_dash.png)
+
+> **Credit / Quelle:** Die Buderus-Seite ist **nicht** Teil dieses Repos · the Buderus side is **not** part of this repository. Sie nutzt **[dewenni / ESP_Buderus_KM271](https://github.com/dewenni/ESP_Buderus_KM271)** (MIT-Lizenz; Basis-Kommunikationscode von · base communication code by **Michael Mayer**). Das Bild stammt aus diesem Projekt · the screenshot is from that project. Dieses Repo nutzt nur die HA-Werte für die Umschalt-Logik · this repo only consumes those Home Assistant values for the changeover logic.
+
+<!-- micronova-heatsources:end -->

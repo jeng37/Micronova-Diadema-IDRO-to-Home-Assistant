@@ -782,7 +782,6 @@ sensor:
 switch:
   - platform: micronova
     stove:
-      id: leistungsplan_ofen_schalter
       name: Stove on-off switch
       web_server:
         sorting_group_id: group_stove
