@@ -19,6 +19,8 @@
 ☕ Gefällt dir das Projekt? Ein Kaffee hilft beim Weiterentwickeln. · Like this project? A coffee helps keep it going.
 <!-- micronova-header:end -->
 
+🇬🇧 **English** (this page) · 🇩🇪 **Deutsch** → **[Wiki · Deutsch](https://github.com/jeng37/Micronova-Diadema-IDRO-to-Home-Assistant/wiki/Home-DE)**
+
 Diadema IDRO / Total Control app / uncloud to Home Assistant
 
 "uncloud" La Nordica Extraflame Diadema IDRO / NAVEL 2.0 Wifi Modul to Home Assistant.
@@ -300,17 +302,15 @@ Protocol: 1200 baud 8N2, read `0x00` (RAM) / `0x20` (EEPROM), write `0x80` (RAM)
 
 ## ⚙️ Modulation & H-OFF
 
-**🇩🇪** Nähert sich die Wassertemperatur dem Sollwert, beginnt der Kessel zu **modulieren** und erreicht automatisch die **minimale Leistungsstufe**. Überschreitet die Temperatur den Sollwert, schaltet er automatisch ab und meldet **H-OFF**; er startet automatisch wieder, sobald die Temperatur unter den Sollwert sinkt.
+As the water temperature approaches the setpoint, the boiler starts to **modulate** and automatically reaches the **minimum power level**. When the temperature exceeds the setpoint it switches off automatically and reports **H-OFF**; it restarts automatically once the temperature drops below the setpoint.
 
-**🇬🇧** As the water temperature approaches the setpoint, the boiler starts to **modulate** and automatically reaches the **minimum power level**. When the temperature exceeds the setpoint it switches off automatically and reports **H-OFF**; it restarts automatically once the temperature drops below the setpoint.
-
-| Condition / Bedingung | Display |
+| Condition | Display |
 |---|---|
 | `RAM 0x21 = 4` + water ≥ setpoint + power level (`0x85`) ≥ 2 | **MODULATION** |
-| `RAM 0x21 = 4` + level 1 / Stufe 1 (minimum) | **Working** |
+| `RAM 0x21 = 4` + level 1 (minimum) | **Working** |
 | `RAM 0x21 = 7` | **H-OFF / Standby** |
 
-`0x21 = 4` covers both *Working* and *Modulation* (no separate value). At minimum level the stove cannot modulate further, so the display shows "Working" again. **H-OFF** only triggers at **setpoint + Delta T OFF** (likely PG14 / EEPROM `0x0E`) — which is why water 66 °C / setpoint 65 °C still showed MODULATION rather than H-OFF. · `0x21 = 4` gilt für *Working* **und** *Modulation*; auf Minimalstufe steht wieder „Working", und H-OFF kommt erst bei **Soll + Delta T OFF**.
+`0x21 = 4` covers both *Working* and *Modulation* (no separate value). At minimum level the stove cannot modulate further, so the display shows "Working" again. **H-OFF** only triggers at **setpoint + Delta T OFF** (likely PG14 / EEPROM `0x0E`) — which is why water 66 °C / setpoint 65 °C still showed MODULATION rather than H-OFF.
 
 ## Hardware (ESP32 Wemos D1 mini)
 
@@ -349,19 +349,14 @@ TX is inverted by the transistor; the ESP32 sees its own TX echo (`discard_tx_ec
 4. Home Assistant: import the dashboard `homeassistant/dashboards/heizungs-steuerung.yaml` and helpers `homeassistant/puffer_pumpe_helper.yaml` (an HA package → `/config/packages/`).
 5. Buderus (optional): set up [dewenni/ESP_Buderus_KM271](https://github.com/dewenni/ESP_Buderus_KM271) separately.
 
-### 💾 EEPROM backups (Home Assistant) · EEPROM-Backups
+### 💾 EEPROM backups (Home Assistant)
 
-**🇬🇧** `micronova_backup_ha.yaml` is a **Home Assistant package** (`shell_command` + `command_line`), **not** an ESPHome package. It stores the stove EEPROM to `/config/esphome/micronova_backup/` and feeds it back to the ESP on boot.
+`micronova_backup_ha.yaml` is a **Home Assistant package** (`shell_command` + `command_line`), **not** an ESPHome package. It stores the stove EEPROM to `/config/esphome/micronova_backup/` and feeds it back to the ESP on boot.
 1. Copy `homeassistant/packages/micronova_backup_ha.yaml` to **`/config/packages/`** (the HA packages folder — **not** `/config/esphome/`, or HA will not find it). With `homeassistant: packages: !include_dir_named packages` it loads automatically; otherwise add `micronova_backup: !include packages/micronova_backup_ha.yaml`. **Restart HA.** Check it loaded: *Developer Tools → Actions* → `shell_command.micronova_backup_speichern` must appear.
 2. In **Settings → Devices & Services → ESPHome → (your Micronova ESP32) → Configure**, enable **“Allow the device to perform Home Assistant actions”**.
 3. Web UI → **🔧 TECHNIKERMENÜ** → **🔄 Werte aktualisieren**, then **“AKTUELL jetzt in HA sichern”**. This creates `/config/esphome/micronova_backup/` — the folder appears on the **first backup**, not on restart. `AKTUELL` then saves automatically after every change (plus history).
 4. One-time **ORIGINAL**: click **“ORIGINAL-Backup erstellen”**. If the ESP already holds one (message *“ORIGINAL exists”*), click **“Original-Datei herunterladen”** instead, convert it to a 512-char `Diadema_ORIGINAL_EEPROM.hex`, place it in `/config/esphome/micronova_backup/` and `chmod 444` it. On a full re-flash the ESP restores the original from this file.
 
-**🇩🇪** `micronova_backup_ha.yaml` ist ein **Home-Assistant-Package** (`shell_command` + `command_line`), **kein** ESPHome-Package. Es sichert das Ofen-EEPROM nach `/config/esphome/micronova_backup/` und spielt es dem ESP beim Booten wieder ein.
-1. `homeassistant/packages/micronova_backup_ha.yaml` nach **`/config/packages/`** kopieren (HA-Package-Ordner — **nicht** `/config/esphome/`, sonst findet HA es nicht). Mit `homeassistant: packages: !include_dir_named packages` lädt es automatisch; sonst `micronova_backup: !include packages/micronova_backup_ha.yaml` ergänzen. **HA neu starten.** Kontrolle: *Entwicklerwerkzeuge → Aktionen* → `shell_command.micronova_backup_speichern` muss erscheinen.
-2. In **Einstellungen → Geräte & Dienste → ESPHome → (dein Micronova-ESP32) → Konfigurieren** „**Dem Gerät erlauben, Home-Assistant-Aktionen auszuführen**“ aktivieren.
-3. Web-UI → **🔧 TECHNIKERMENÜ** → **🔄 Werte aktualisieren**, dann **„AKTUELL jetzt in HA sichern“**. Dabei entsteht `/config/esphome/micronova_backup/` — der Ordner kommt beim **ersten Backup**, nicht beim Neustart. `AKTUELL` sichert danach nach jeder Änderung automatisch (plus Verlauf).
-4. Einmalig **ORIGINAL**: **„ORIGINAL-Backup erstellen“**. Hat der ESP schon eins (Meldung *„ORIGINAL existiert bereits“*), stattdessen **„Original-Datei herunterladen“**, in eine 512-Zeichen-`Diadema_ORIGINAL_EEPROM.hex` wandeln, nach `/config/esphome/micronova_backup/` legen und `chmod 444`. Bei einem kompletten Neu-Flash stellt der ESP das Original daraus wieder her.
 
 ## Safety
 
@@ -462,25 +457,8 @@ Package with helpers and automations: [`puffer-thr316d/homeassistant_pufferpumpe
 
 ---
 
-# 🏠 Zwei Wärmequellen, ein Haus · Two heat sources, one house
-### Öl (Buderus) + Pellet, geregelt über die Puffer · oil (Buderus) + pellet, orchestrated by the buffers
-
-**🇩🇪 Deutsch**
-
-Diese Anlage heizt das **ganze Haus – Heizkörper und Warmwasser – aus zwei unabhängigen Wärmequellen**, mit den **zwei 850-l-Pufferspeichern** als Drehscheibe:
-
-1. **Buderus Logamatic 2107 Ölheizung** – der vorhandene Ölkessel. Seine Live-Werte (Kessel-/Vorlauf-/Rücklauftemperatur, Brennerstatus, Warmwasser, Außentemperatur, Fehlerflags …) kommen über die großartige **[dewenni / ESP_Buderus_KM271](https://github.com/dewenni/ESP_Buderus_KM271)**-Firmware nach Home Assistant: ein ESP32 an der **KM271**-Schnittstelle der Logamatic, per MQTT (mit HA-Discovery) und eigenem Web-UI.
-2. **Micronova Diadema IDRO Pelletkessel** (dieses Projekt) – lädt die beiden Puffer.
-
-Der **Sonoff THR316D** (Pufferpumpen-Steuerung, siehe Puffer-Abschnitt oben) bringt beide Systeme **automatisch** zusammen – Pellet hat Vorrang, Öl ist die Reserve:
-
-**Automatische Umschaltung**
-- **Puffer heiß (≥ Sollwert):** Der Pelletkessel hat die Puffer geladen. Der **Buderus-Ölbrenner geht automatisch AUS**, und die **Puffer heizen das ganze Haus und das Warmwasser** allein – es wird kein Öl verbrannt.
-- **Puffer unter Sollwert + Heizbedarf ODER Behälter leer (keine Pellets mehr):** Sobald die Puffer den Bedarf nicht mehr decken **oder** der Pelletbehälter leer ist, **übernimmt der Ölbrenner automatisch** wieder.
-
-Keine manuelle Umschaltung nötig: Die THR316D-Logik zusammen mit den Live-Buderus-Werten aus KM271 entscheidet jederzeit, welche Quelle das Haus heizt.
-
-**🇬🇧 English**
+# 🏠 Two heat sources, one house
+### Oil (Buderus) + pellet, orchestrated by the buffers
 
 This installation heats the **whole house – radiators and domestic hot water – from two independent heat sources**, with the **two 850 l buffer tanks** as the hub:
 
@@ -497,6 +475,6 @@ No manual switching is needed: the THR316D buffer logic together with the live B
 
 ![ESP_Buderus_KM271 Web-UI – live Buderus-Logamatic-Werte · live Buderus Logamatic values (© dewenni, MIT)](https://github.com/dewenni/ESP_Buderus_KM271/raw/main/Doc/weubui_dash.png)
 
-> **Credit / Quelle:** Die Buderus-Seite ist **nicht** Teil dieses Repos · the Buderus side is **not** part of this repository. Sie nutzt **[dewenni / ESP_Buderus_KM271](https://github.com/dewenni/ESP_Buderus_KM271)** (MIT-Lizenz; Basis-Kommunikationscode von · base communication code by **Michael Mayer**). Das Bild stammt aus diesem Projekt · the screenshot is from that project. Dieses Repo nutzt nur die HA-Werte für die Umschalt-Logik · this repo only consumes those Home Assistant values for the changeover logic.
+> **Credit:** the Buderus side is **not** part of this repository. It uses **[dewenni / ESP_Buderus_KM271](https://github.com/dewenni/ESP_Buderus_KM271)** (MIT license; base communication code by **Michael Mayer**). The screenshot is from that project. This repo only consumes those Home Assistant values for the changeover logic.
 
 <!-- micronova-heatsources:end -->
