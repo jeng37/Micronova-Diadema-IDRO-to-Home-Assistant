@@ -306,11 +306,11 @@ As the water temperature approaches the setpoint, the boiler starts to **modulat
 
 | Condition | Display |
 |---|---|
-| `RAM 0x21 = 4` + water ≥ setpoint + power level (`0x85`) ≥ 2 | **MODULATION** |
+| `RAM 0x21 = 4` + water **>** setpoint + power level (`0x85`) ≥ 2 | **MODULATION** |
 | `RAM 0x21 = 4` + level 1 (minimum) | **Working** |
 | `RAM 0x21 = 7` | **H-OFF / Standby** |
 
-`0x21 = 4` covers both *Working* and *Modulation* (no separate value). At minimum level the stove cannot modulate further, so the display shows "Working" again. **H-OFF** only triggers at **setpoint + Delta T OFF** (likely PG14 / EEPROM `0x0E`) — which is why water 66 °C / setpoint 65 °C still showed MODULATION rather than H-OFF.
+`0x21 = 4` covers both *Working* and *Modulation* (no separate value). Modulation needs water **strictly above** setpoint — at water = setpoint it stays Working (confirmed 19 Dec: setpoint 65 / water 65.0 → Working, water 65.5 → Modulation). At minimum level (1) the stove cannot modulate further, so it shows "Working". **H-OFF** only triggers at **setpoint + Delta T OFF** (likely PG14 / EEPROM `0x0E`) — which is why water 66 °C / setpoint 65 °C still showed MODULATION rather than H-OFF.
 
 ## Hardware (ESP32 Wemos D1 mini)
 

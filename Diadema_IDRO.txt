@@ -146,7 +146,7 @@
      the setpoint.
 
  Erkennung im Projekt / detection in this project:
-   RAM 0x21 = 4  +  Wasser >= Soll  +  Leistungsstufe (0x85) >= 2  -> MODULATION
+   RAM 0x21 = 4  +  Wasser >  Soll  +  Leistungsstufe (0x85) >= 2  -> MODULATION
    RAM 0x21 = 4  +  Stufe 1 (Minimum)                              -> Working
    RAM 0x21 = 7                                                    -> H-OFF / Standby
 
