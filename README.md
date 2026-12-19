@@ -206,7 +206,7 @@ switch:
 
 ---
 
-# 🚀 Big Update v14 → ESP32 + ESPHome
+# 🚀 Big Update v15 → ESP32 + ESPHome
 
 **Technician menu · EEPROM backups · Diagnostics**
 
@@ -224,7 +224,7 @@ Local, cloud-free control and diagnostics for the **Extraflame / La Nordica Diad
 
 ![Home Assistant – buffer tank dashboard](docs/ha-puffer.png)
 
-> **New in v14** – everything lives in [`esphome-v14/`](esphome-v14/). The original first version (Wemos D1 mini, `micronova/`, `micronova.yaml`) described above is unchanged.
+> **New in v15** – everything lives in [`esphome-v15/`](esphome-v15/). The original first version (Wemos D1 mini, `micronova/`, `micronova.yaml`) described above is unchanged.
 
 ## Features
 
@@ -343,7 +343,7 @@ TX is inverted by the transistor; the ESP32 sees its own TX echo (`discard_tx_ec
 └── micronova_backup_ha.yaml · puffer_pumpe_helper.yaml
 ```
 
-1. Copy `esphome-v14/` into `/config/esphome/` (keeps the layout above). Create `secrets.yaml` from `secrets.yaml.example` (Wi-Fi, OTA, MQTT …).
+1. Copy `esphome-v15/` into `/config/esphome/` (keeps the layout above). Create `secrets.yaml` from `secrets.yaml.example` (Wi-Fi, OTA, MQTT …).
 2. Flash `micronova-esp32.yaml` (stove) **and** `ladepumpe.yaml` (ESP8266 LDR) in ESPHome.
 3. THR316D: paste `puffer-thr316d/tasmota_console_setup.txt` into the Tasmota console.
 4. Home Assistant: import the dashboard `homeassistant/dashboards/heizungs-steuerung.yaml` and helpers `homeassistant/puffer_pumpe_helper.yaml` (an HA package → `/config/packages/`).
