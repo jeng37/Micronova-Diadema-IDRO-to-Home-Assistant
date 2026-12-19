@@ -97,10 +97,11 @@
 #   V5.1 (18.12.): Falsche Modulationsableitung entfernt. RAM 0x21 = 4
 #     wird als Working ausgegeben; echte Modulation ist damit noch nicht
 #     separat erkennbar. Keine Aenderung an der Ofensteuerung.
-#   V5.2 (19.12.): MODULATION wieder aktiv (V5.0-Leistungsregel). Zusaetzlich
-#     belegt 19.12.: Soll 65 / Wasser 66 / Stufe 2 -> Display MODULATION.
-#     Regel: Wasser >= Soll UND Stufe (0x85) >= 2, mit 2 C/Stufe-Hysterese
-#     gegen Flackern. Nur Anzeige - keine Aenderung an der Ofensteuerung.
+#   V5.2/V5.3 (19.12.): MODULATION wieder aktiv (Leistungsregel).
+#     Belegt 19.12.: Soll 65 / Wasser 66 -> Display MODULATION;
+#     Soll 65 / Wasser 65 -> Display TRAVAILLE. Daraus:
+#     MODULATION = Wasser > Soll (echt ueber) UND Stufe (0x85) >= 2.
+#     Rueckfall bei Wasser <= Soll ODER Stufe < 2. Nur Anzeige.
 #   LASER (V4.5): 45 s nach dem Start wird der VL53L0X automatisch noch
 #     einmal geprueft (wie Knopf RESCAN), damit er nach einem Neustart
 #     nicht bis zu 5 min OFFLINE bleibt.
@@ -5576,9 +5577,9 @@ interval:
             case 2: t = "Pellets loading"; ico = "🟠"; break;
             case 3: t = "Ignition"; ico = "🟠"; break;
             case 4: {
-              // V5.2 (19.12.): MODULATION wieder aktiv (Leistungsregel + Hysterese).
-              // MODULATION = Wasser >= Soll UND Leistungsstufe (0x85) >= 2.
-              // Zurueck auf Working erst bei Wasser < Soll-2 ODER Stufe < 2.
+              // V5.3 (19.12.): MODULATION = Wasser > Soll UND Leistungsstufe (0x85) >= 2.
+              // Rueckfall auf Working bei Wasser <= Soll ODER Stufe < 2.
+              // Belegt: Soll 65/Wasser 66 -> MODULATION; Soll 65/Wasser 65 -> TRAVAILLE.
               bool have = id(water_temp_live).has_state() &&
                           id(h2o_setpoint_live).has_state() &&
                           id(stove_power_live).has_state();
@@ -5587,8 +5588,10 @@ interval:
                 float soll  = id(h2o_setpoint_live).state;
                 int   pwr   = (int) lroundf(id(stove_power_live).state);
                 bool mod = id(wp_mod_active);
-                if (!mod) { if (water >= soll && pwr >= 2) mod = true; }
-                else      { if (water < soll - 2.0f || pwr < 2) mod = false; }
+                // Display moduliert erst bei Wasser ECHT ueber Soll (Ueberschwingen),
+                // nicht schon bei Wasser == Soll. Rueckfall sofort bei Wasser <= Soll.
+                if (!mod) { if (water >  soll && pwr >= 2) mod = true; }
+                else      { if (water <= soll || pwr <  2) mod = false; }
                 id(wp_mod_active) = mod;
                 if (mod) { t = "Modulation"; ico = "🟢"; break; }
               }
