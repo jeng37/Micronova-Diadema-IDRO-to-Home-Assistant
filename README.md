@@ -298,6 +298,20 @@ Pull requests with register maps of other models are welcome.
 
 Protocol: 1200 baud 8N2, read `0x00` (RAM) / `0x20` (EEPROM), write `0x80` (RAM) / `0xA0` (EEPROM), checksum = (location + address + value) & 0xFF.
 
+## ⚙️ Modulation & H-OFF
+
+**🇩🇪** Nähert sich die Wassertemperatur dem Sollwert, beginnt der Kessel zu **modulieren** und erreicht automatisch die **minimale Leistungsstufe**. Überschreitet die Temperatur den Sollwert, schaltet er automatisch ab und meldet **H-OFF**; er startet automatisch wieder, sobald die Temperatur unter den Sollwert sinkt.
+
+**🇬🇧** As the water temperature approaches the setpoint, the boiler starts to **modulate** and automatically reaches the **minimum power level**. When the temperature exceeds the setpoint it switches off automatically and reports **H-OFF**; it restarts automatically once the temperature drops below the setpoint.
+
+| Condition / Bedingung | Display |
+|---|---|
+| `RAM 0x21 = 4` + water ≥ setpoint + power level (`0x85`) ≥ 2 | **MODULATION** |
+| `RAM 0x21 = 4` + level 1 / Stufe 1 (minimum) | **Working** |
+| `RAM 0x21 = 7` | **H-OFF / Standby** |
+
+`0x21 = 4` covers both *Working* and *Modulation* (no separate value). At minimum level the stove cannot modulate further, so the display shows "Working" again. **H-OFF** only triggers at **setpoint + Delta T OFF** (likely PG14 / EEPROM `0x0E`) — which is why water 66 °C / setpoint 65 °C still showed MODULATION rather than H-OFF. · `0x21 = 4` gilt für *Working* **und** *Modulation*; auf Minimalstufe steht wieder „Working", und H-OFF kommt erst bei **Soll + Delta T OFF**.
+
 ## Hardware (ESP32 Wemos D1 mini)
 
 ```

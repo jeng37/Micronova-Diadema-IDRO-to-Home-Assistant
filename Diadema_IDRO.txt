@@ -131,13 +131,37 @@
    0x56/0x60/0x6A/0x74 = 0x4B   unbekannt, nie geschrieben                [?]
 
 ===============================================================================
- MODULATION  --  ERKENNUNG / DETECTION (geloest / solved 2026-12-16)
+ MODULATION & H-OFF  (geloest / solved 2026-12-16)
 ===============================================================================
- Kein eigener Status: RAM 0x21 = 4 fuer "Working" UND "Modulation".
-     MODULATION = Wasser >= Soll  UND  Leistungsstufe (0x85) >= 2
- Auf Stufe 1 (Minimum) kann der Ofen nicht modulieren -> Display "Working".
- Beweis: Soll 65/Wasser 66/Stufe 1 -> TRAVAILLE; gleiche Temp, Stufe 3 -> MOD.
- Verworfen: 0x45 0x23 0x8A 0xC3 (wackeln), 0xA2 (sessionsabhaengig), 0x32.
+ Handbuch / manual:
+ DE: Naehert sich die Wassertemperatur dem Sollwert, beginnt der Kessel zu
+     modulieren und erreicht automatisch die minimale Leistungsstufe.
+     Ueberschreitet die Temperatur den Sollwert, schaltet er automatisch ab und
+     meldet H-OFF; er schaltet automatisch wieder ein, sobald die Temperatur
+     unter den Sollwert sinkt.
+ EN: As the water temperature approaches the setpoint the boiler starts to
+     modulate and automatically reaches the minimum power level. When the
+     temperature exceeds the setpoint it switches off automatically and reports
+     H-OFF; it switches back on automatically once the temperature drops below
+     the setpoint.
+
+ Erkennung im Projekt / detection in this project:
+   RAM 0x21 = 4  +  Wasser >= Soll  +  Leistungsstufe (0x85) >= 2  -> MODULATION
+   RAM 0x21 = 4  +  Stufe 1 (Minimum)                              -> Working
+   RAM 0x21 = 7                                                    -> H-OFF / Standby
+
+ DE: Kein eigener Statuswert - RAM 0x21 = 4 gilt fuer "Working" UND "Modulation".
+     Auf Stufe 1 (Minimum) kann der Ofen nicht weiter modulieren -> Display
+     zeigt wieder "Working/TRAVAILLE". H-OFF kommt erst bei Soll + Delta T OFF
+     (wahrscheinlich PG14 / EEPROM 0x0E) - deshalb bei Wasser 66 / Soll 65 noch
+     MODULATION statt H-OFF.
+ EN: No own status value - RAM 0x21 = 4 means both "Working" and "Modulation".
+     At level 1 (minimum) the stove cannot modulate further -> display shows
+     "Working" again. H-OFF only triggers at setpoint + Delta T OFF (likely
+     PG14 / EEPROM 0x0E) - that is why water 66 / setpoint 65 still showed
+     MODULATION, not H-OFF yet.
+ Beweis / proof: Soll 65/Wasser 66/Stufe 1 -> TRAVAILLE; gleiche Temp, Stufe 3 -> MOD.
+ Verworfen / rejected: 0x45 0x23 0x8A 0xC3 (wackeln), 0xA2 (sessionsabhaengig), 0x32.
 
 ===============================================================================
  ETAT POELE / STOVE STATE  (nur am Display, P3+P5 gleichzeitig)
