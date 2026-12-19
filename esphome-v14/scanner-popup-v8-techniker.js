@@ -1417,26 +1417,41 @@ function init() {
     stBackup.style.color = backupSavedAt || espSnap.count === 256 ? '#86efac' : '#fbbf24';
   }
 
-  // ----- Einzelregister lesen -----
+  // ----- Einzelregister / Bereich lesen -----
+  const INP = 'width:90px;padding:7px;background:#151515;color:#fff;border:1px solid #555;border-radius:5px';
   const directBox = el('div', {style: BOX});
   const dBank = el('select', {style: 'padding:7px;background:#151515;color:#fff;border:1px solid #555;border-radius:5px'},
     el('option', {value: 'EE'}, 'EEPROM 0x20'), el('option', {value: 'RAM'}, 'RAM 0x00'));
-  const dAddr = el('input', {placeholder: 'Adresse hex, z.B. 0C', maxLength: 2, style: 'width:150px;padding:7px;margin:0 6px;background:#151515;color:#fff;border:1px solid #555;border-radius:5px'});
-  const dOut = el('span', {style: 'font-family:monospace;margin-left:8px'});
+  const dAddr = el('input', {placeholder: 'von hex, z.B. 8D', maxLength: 2, style: INP + ';margin:0 6px'});
+  const dAddr2 = el('input', {placeholder: 'bis (optional)', maxLength: 2, style: INP + ';margin:0 6px'});
+  const dOut = el('div', {style: 'font-family:monospace;margin-top:8px;white-space:pre-line;color:#ddd'});
   const dBtn = button('Live lesen', async () => {
     const a = parseInt(dAddr.value.trim().replace(/^0x/i, ''), 16);
-    if (!Number.isInteger(a) || a < 0 || a > 255) { say('Adresse 00..FF (hex) eingeben.', 'err'); return; }
+    if (!Number.isInteger(a) || a < 0 || a > 255) { say('Von-Adresse 00..FF (hex) eingeben.', 'err'); return; }
+    let b = a;
+    if (dAddr2.value.trim() !== '') {
+      b = parseInt(dAddr2.value.trim().replace(/^0x/i, ''), 16);
+      if (!Number.isInteger(b) || b < 0 || b > 255) { say('Bis-Adresse 00..FF (hex) eingeben.', 'err'); return; }
+    }
+    const lo = Math.min(a, b), hi = Math.max(a, b);
+    if (hi - lo + 1 > 32) { say('Höchstens 32 Register am Stück – für mehr den Registerscan nutzen.', 'err'); return; }
+    const bank = dBank.value === 'EE' ? 'EEPROM' : 'RAM';
     try {
       dOut.textContent = 'lese …';
-      const r = await espJob(`R;${dBank.value};${hex(a)}`);
-      if (r.status !== 'OK') { dOut.textContent = r.status + ': ' + r.message; return; }
-      const bank = dBank.value === 'EE' ? 'EEPROM' : 'RAM';
-      const k = KNOWN[bank][a];
-      dOut.textContent = `${bank} 0x${hex(a)} = 0x${hex(r.old)} (${r.old})` + (k ? ` → ${k[0]}: ${k[2](r.old)}` : '');
+      const lines = [];
+      for (let i = lo; i <= hi; i++) {
+        const r = await espJob(`R;${dBank.value};${hex(i)}`);
+        if (r.status !== 'OK') { lines.push(`${bank} 0x${hex(i)} = ${r.status}: ${r.message}`); dOut.textContent = lines.join('\n'); continue; }
+        const k = KNOWN[bank][i];
+        lines.push(`${bank} 0x${hex(i)} = 0x${hex(r.old)} (${r.old})` + (k ? ` → ${k[0]}: ${k[2](r.old)}` : ''));
+        dOut.textContent = lines.join('\n');
+      }
       renderAll();
     } catch (e) { dOut.textContent = ''; say(e.message, 'err'); }
   });
-  directBox.append(el('strong', null, 'Einzelregister live lesen (pausiert die Ofenabfrage ca. 4 s)'), el('br'), dBank, dAddr, dBtn, dOut);
+  directBox.append(el('strong', null, 'Einzelregister / Bereich live lesen (pausiert die Ofenabfrage)'), el('br'),
+    el('span', {style: 'font-size:12px;color:#888'}, 'Nur „von" = ein Register · „von" + „bis" = Bereich (max. 32)'), el('br'),
+    dBank, dAddr, dAddr2, dBtn, dOut);
   overlay.append(directBox);
 
   // ============================================================
@@ -1711,7 +1726,32 @@ function init() {
 
   const mapIo = el('div', {style: BOX},
     el('strong', null, 'Zuordnungen sichern'), el('br'),
-    button('Zuordnungen exportieren (JSON)', () => download('Diadema_Techniker_Zuordnung.json', JSON.stringify({version: 1, map}, null, 2), 'application/json')),
+    button('Alle Parameter exportieren (JSON)', () => {
+      const params = [];
+      for (const g of GROUPS) for (const p of g.params) {
+        const m = mappingOf(p);
+        const hasAddr = m && Number.isInteger(m.addr);
+        const confirmed = !!(map[p.code] || (p.fixed && p.fixed.status === 'ok'));
+        const status = confirmed ? 'bestätigt'
+                     : hasAddr ? 'unbestätigt (zugeordnet)'
+                     : 'unbestätigt (keine Adresse)';
+        const source = map[p.code] ? 'eigene Zuordnung' : (p.fixed ? 'eingebaut' : null);
+        const v = hasAddr ? valueOf('EEPROM', m.addr) : null;
+        params.push({
+          group: g.id, groupName: g.name, code: p.code, name: p.name || p.code,
+          addr: hasAddr ? m.addr : null, hex: hasAddr ? '0x' + hex(m.addr) : null,
+          factor: m ? (m.factor ?? 1) : null, offset: m ? (m.offset ?? 0) : null,
+          min: m ? m.min : null, max: m ? m.max : null,
+          confirmed, status, source, blocked: !!p.blocked,
+          note: m ? (m.note || '') : '', value_roh: v ? v.v : null
+        });
+      }
+      const out = {version: 2, exported: new Date().toISOString(), stove: 'Extraflame Diadema IDRO',
+        summary: {gesamt: params.length, bestaetigt: params.filter((x) => x.confirmed).length,
+                  unbestaetigt: params.filter((x) => !x.confirmed).length},
+        map, parameters: params};
+      download('Diadema_Techniker_Zuordnung.json', JSON.stringify(out, null, 2), 'application/json');
+    }),
     (() => {
       const f = el('input', {type: 'file', accept: '.json', style: 'margin:4px'});
       f.addEventListener('change', async () => {
